@@ -8,14 +8,20 @@ from django.core import mail
 from icalendar import Calendar
 
 from django.apps import apps as real_apps
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, EventTypes
 from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
-from event.services import AvailabilityService, BookingInviteService, ScheduleService
+from event.exceptions import BookingConflictError
+from event.services import (
+    AvailabilityService,
+    BookingInviteService,
+    BookingService,
+    ScheduleService,
+)
 from identity.models.user import User
 
 
@@ -1557,3 +1563,110 @@ class BookingApprovalTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         rules = response.json()["data"]["schedule"]["booking_rules"]
         self.assertFalse(rules["requires_approval"])
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class LegacyBookingApprovalTests(TestCase):
+    """The old server-rendered /meet/<id>/book route must follow the host's approval rule
+    too, or guests could skip it."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123"
+        )
+
+    def _book(self):
+        tomorrow = date.today() + timedelta(days=1)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                f"/meet/{self.host.public_id}/book",
+                data=json.dumps(
+                    {
+                        "start_date": str(tomorrow),
+                        "start_time": "10:00",
+                        "end_date": str(tomorrow),
+                        "end_time": "10:30",
+                        "frequencies": "['no']",
+                        "title": "Intro call",
+                        "email": "guest@example.com",
+                        "note": "Looking forward to it",
+                        "user_timezone": "UTC",
+                    }
+                ),
+                content_type="application/json",
+            )
+
+    def test_booking_is_pending_when_the_host_requires_approval(self, mock_delay):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_or_create_default_for_user(self.host),
+            requires_approval=True,
+        )
+
+        response = self._book()
+
+        self.assertEqual(response.status_code, 200)
+        event = Event.objects.get(user=self.host)
+        self.assertEqual(event.status, BookingStatus.PENDING.value)
+        self.assertEqual(event.attendees, "guest@example.com")
+        subjects = {call.args[1][0]: call.args[0] for call in mock_delay.call_args_list}
+        self.assertEqual(subjects["guest@example.com"], "Request received: Intro call")
+
+    def test_booking_is_confirmed_and_emailed_without_the_rule(self, mock_delay):
+        response = self._book()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Event.objects.get(user=self.host).status, "confirmed")
+        subjects = {call.args[1][0]: call.args[0] for call in mock_delay.call_args_list}
+        self.assertEqual(subjects["guest@example.com"], "Confirmed: Intro call")
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class ConcurrentBookingTests(TransactionTestCase):
+    """Real transactions on separate connections: the host lock must make simultaneous
+    requests for one slot take turns, so exactly one wins."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123"
+        )
+
+    def _data(self, email):
+        return {
+            "start_date": date(2030, 1, 8),
+            "start_time": time(10, 0),
+            "end_date": date(2030, 1, 8),
+            "end_time": time(10, 30),
+            "title": "Intro call",
+            "email": email,
+            "user_timezone": "UTC",
+            "repeat_type": "no",
+        }
+
+    def test_simultaneous_bookings_for_one_slot_only_save_one(self, mock_delay):
+        import threading
+        from django.db import connection
+
+        barrier = threading.Barrier(2)
+        outcomes = []
+
+        def attempt(email):
+            try:
+                barrier.wait()
+                BookingService.create_booking(self.host, self._data(email))
+                outcomes.append("booked")
+            except BookingConflictError:
+                outcomes.append("conflict")
+            finally:
+                connection.close()
+
+        threads = [
+            threading.Thread(target=attempt, args=(f"guest{i}@example.com",))
+            for i in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(sorted(outcomes), ["booked", "conflict"])
+        self.assertEqual(Event.objects.filter(user=self.host).count(), 1)
