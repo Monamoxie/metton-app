@@ -32,8 +32,22 @@ class BookingService:
             return ",".join(days)
         return ""
 
+    @staticmethod
+    def _lock_host(host: User) -> None:
+        """Hold a row lock on the host until the surrounding transaction ends. Bookings for
+        one host then run one at a time, so the clash check and the insert can't interleave
+        with another guest's (two requests could otherwise both pass the check and both be
+        saved). Must be called inside transaction.atomic()."""
+        User.objects.select_for_update().get(pk=host.pk)
+
     @classmethod
     def create_booking(cls, host: User, validated_data: dict[str, Any]) -> Event:
+        with transaction.atomic():
+            cls._lock_host(host)
+            return cls._create_booking(host, validated_data)
+
+    @classmethod
+    def _create_booking(cls, host: User, validated_data: dict[str, Any]) -> Event:
         frequency = cls.resolve_frequency(
             validated_data["repeat_type"], validated_data.get("days", [])
         )
@@ -80,24 +94,46 @@ class BookingService:
             timezone=validated_data["user_timezone"],
             attendees=validated_data["email"],
             end_recur=validated_data.get("end_recur"),
-            status=(
-                BookingStatus.PENDING.value
-                if requires_approval
-                else BookingStatus.CONFIRMED.value
-            ),
+            status=cls.initial_status(requires_approval),
+        )
+        cls.notify_new_booking(booking)
+
+        return booking
+
+    @staticmethod
+    def initial_status(requires_approval: bool) -> str:
+        return (
+            BookingStatus.PENDING.value
+            if requires_approval
+            else BookingStatus.CONFIRMED.value
         )
 
-        if requires_approval:
+    @classmethod
+    def status_for_host(cls, host: User) -> str:
+        """The status a new booking with this host starts in."""
+        return cls.initial_status(cls._booking_rules(host).requires_approval)
+
+    @staticmethod
+    def notify_new_booking(booking: Event) -> None:
+        """Queue the emails for a just-saved booking once it's committed: a request for
+        the host to decide on, or a confirmation with the calendar invite."""
+        if booking.status == BookingStatus.PENDING.value:
             transaction.on_commit(lambda: send_booking_request_emails(booking))
         else:
             transaction.on_commit(lambda: send_booking_confirmation_emails(booking))
-
-        return booking
 
     @classmethod
     def accept_booking(cls, booking: Event) -> Event:
         """Confirm a pending booking. The slot may have been taken since it was requested
         (pending bookings don't block), so the conflict check runs again."""
+        with transaction.atomic():
+            cls._lock_host(booking.user)
+            # Another request may have decided it, or confirmed a clashing one, while we waited
+            booking.refresh_from_db()
+            return cls._accept_booking(booking)
+
+    @classmethod
+    def _accept_booking(cls, booking: Event) -> Event:
         cls._require_pending(booking)
 
         rules = cls._booking_rules(booking.user)
@@ -123,11 +159,14 @@ class BookingService:
 
     @classmethod
     def decline_booking(cls, booking: Event) -> Event:
-        cls._require_pending(booking)
+        with transaction.atomic():
+            cls._lock_host(booking.user)
+            booking.refresh_from_db()
+            cls._require_pending(booking)
 
-        booking.status = BookingStatus.DECLINED.value
-        booking.save(update_fields=["status"])
-        transaction.on_commit(lambda: send_booking_declined_email(booking))
+            booking.status = BookingStatus.DECLINED.value
+            booking.save(update_fields=["status"])
+            transaction.on_commit(lambda: send_booking_declined_email(booking))
 
         return booking
 

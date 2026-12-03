@@ -4,6 +4,7 @@ from django.views.generic import CreateView
 import json
 from event.enums import EventTypes
 from event.models import Event
+from event.services import BookingService
 from identity.models.user import User
 from event.forms.booking_form import BookingForm
 from django.http import JsonResponse
@@ -34,7 +35,11 @@ class BookingView(CreateView):
         event.user = self.user
         event.type = EventTypes.PUBLIC.value
         event.timezone = form.cleaned_data["user_timezone"]
+        # "email" is a declared form field, not a model field, so ModelForm doesn't save it
+        event.attendees = form.cleaned_data["email"]
+        event.status = BookingService.status_for_host(self.user)
         event.save()
+        BookingService.notify_new_booking(event)
 
         return JsonResponse({"message": "Booking completed", "errors": []}, status=200)
 
