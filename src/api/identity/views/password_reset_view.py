@@ -4,7 +4,6 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import FormView
-from rest_framework.templatetags.rest_framework import data
 from core import settings
 from core.message_bag import MessageBag
 from core.mixins.guest_only_mixin import GuestOnlyMixin

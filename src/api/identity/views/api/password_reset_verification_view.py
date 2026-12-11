@@ -1,6 +1,5 @@
 from rest_framework import status
 from rest_framework.response import Response
-from rest_framework.templatetags.rest_framework import data
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
