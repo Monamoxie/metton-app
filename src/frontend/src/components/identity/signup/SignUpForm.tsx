@@ -86,6 +86,8 @@ const SignUpForm: React.FC<SetIsFinishedProps> = ({ setIsFinished }) => {
       {responseErrors && <ErrorDisplay errors={responseErrors} />}
       <Box
         component="form"
+        // POST so credentials never land in the URL if the form is submitted before JS loads
+        method="post"
         onSubmit={handleSubmit(onSubmit)}
         noValidate
         className="card-content"

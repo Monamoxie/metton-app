@@ -69,6 +69,8 @@ export default function PasswordUpdateForm() {
       </Typography>
       <Box
         component="form"
+        // POST so credentials never land in the URL if the form is submitted before JS loads
+        method="post"
         onSubmit={handleSubmit(onSubmit)}
         noValidate
         sx={{ mt: 2 }}
