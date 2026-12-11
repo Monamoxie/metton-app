@@ -6,10 +6,12 @@ import { DateCalendar } from "@mui/x-date-pickers/DateCalendar";
 import dayjs, { Dayjs } from "dayjs";
 import * as BookingService from "@/services/booking-service";
 import { AvailableSlot } from "@/types/schedule";
+import { inTimezone } from "@/utils/timezone";
 
 interface SchedulingPanelProps {
   publicId: string;
   duration: number;
+  timezone: string;
   selectedDate: Dayjs;
   onSelectDate: (date: Dayjs) => void;
   selectedSlot: AvailableSlot | null;
@@ -19,6 +21,7 @@ interface SchedulingPanelProps {
 const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
   publicId,
   duration,
+  timezone,
   selectedDate,
   onSelectDate,
   selectedSlot,
@@ -35,8 +38,10 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
     const fetchSlots = async () => {
       const response = await BookingService.getAvailableSlots(
         publicId,
-        month.startOf("month").format("YYYY-MM-DD"),
-        month.endOf("month").format("YYYY-MM-DD"),
+        // A day either side: the host's calendar day can sit a day away from the guest's,
+        // so the month's first and last days would otherwise miss slots
+        month.startOf("month").subtract(1, "day").format("YYYY-MM-DD"),
+        month.endOf("month").add(1, "day").format("YYYY-MM-DD"),
         duration
       );
       if (!cancelled) {
@@ -52,11 +57,12 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
   }, [publicId, month, duration]);
 
   const availableDates = new Set(
-    monthSlots.map((slot) => dayjs(slot.start).format("YYYY-MM-DD"))
+    monthSlots.map((slot) => inTimezone(slot.start, timezone).format("YYYY-MM-DD"))
   );
 
   const daySlots = monthSlots.filter(
-    (slot) => dayjs(slot.start).format("YYYY-MM-DD") === selectedDate.format("YYYY-MM-DD")
+    (slot) =>
+      inTimezone(slot.start, timezone).format("YYYY-MM-DD") === selectedDate.format("YYYY-MM-DD")
   );
 
   return (
@@ -131,7 +137,7 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
                     "&:hover": { borderColor: "primary.main", color: "primary.main" },
                   }}
                 >
-                  {dayjs(slot.start).format("h:mm A")}
+                  {inTimezone(slot.start, timezone).format("h:mm A")}
                 </Box>
               );
             })}

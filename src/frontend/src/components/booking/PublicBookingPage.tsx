@@ -8,6 +8,7 @@ import dayjs, { Dayjs } from "dayjs";
 import CircularProgressBox from "@/components/loaders/CircularProgressBox";
 import ErrorDisplay from "@/components/ErrorDisplay";
 import * as BookingService from "@/services/booking-service";
+import { detectTimezone } from "@/utils/timezone";
 import { AvailableSlot } from "@/types/schedule";
 import { CreateBookingInput, PublicHostProfile } from "@/types/booking";
 import HostPanel from "./HostPanel";
@@ -27,6 +28,8 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
   const [duration, setDuration] = useState(30);
   const [selectedDate, setSelectedDate] = useState<Dayjs>(dayjs());
   const [selectedSlot, setSelectedSlot] = useState<AvailableSlot | null>(null);
+  // Starts as the visitor's own timezone; they can switch it (e.g. to book while travelling)
+  const [timezone, setTimezone] = useState(detectTimezone);
 
   const [submitting, setSubmitting] = useState(false);
   const [bookingErrors, setBookingErrors] = useState<{ [key: string]: string[] } | null>(null);
@@ -126,12 +129,22 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
           boxShadow: 4,
         }}
       >
-        <HostPanel profile={profile} duration={duration} onDurationChange={handleDurationChange} />
+        <HostPanel
+          profile={profile}
+          duration={duration}
+          onDurationChange={handleDurationChange}
+          timezone={timezone}
+          onTimezoneChange={(value) => {
+            setTimezone(value);
+            setSelectedSlot(null);
+          }}
+        />
 
         {booked && selectedSlot ? (
           <BookingSuccess
             selectedDate={selectedDate}
             selectedSlot={selectedSlot}
+            timezone={timezone}
             hostName={profile?.name || "your host"}
             onBookAnother={handleBookAnother}
           />
@@ -140,6 +153,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
             <SchedulingPanel
               publicId={publicId}
               duration={duration}
+              timezone={timezone}
               selectedDate={selectedDate}
               onSelectDate={handleSelectDate}
               selectedSlot={selectedSlot}
@@ -151,6 +165,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
                   selectedDate={selectedDate}
                   selectedSlot={selectedSlot}
                   duration={duration}
+                  timezone={timezone}
                   onSubmit={handleSubmit}
                   submitting={submitting}
                   errors={bookingErrors}

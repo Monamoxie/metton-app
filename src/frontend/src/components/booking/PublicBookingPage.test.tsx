@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
+import "@/utils/timezone"; // registers dayjs's utc and timezone plugins
 import PublicBookingPage from "./PublicBookingPage";
 import * as BookingService from "@/services/booking-service";
 
@@ -105,5 +107,62 @@ describe("PublicBookingPage", () => {
       await screen.findByText("This time slot is no longer available. Please choose another time.")
     ).toBeInTheDocument();
     expect(screen.queryByText("You're booked!")).not.toBeInTheDocument();
+  });
+
+  it("shows slots in the timezone the guest picks and books in that timezone", async () => {
+    // Noon UTC today: 21:00 in Tokyo, still the same calendar day
+    const noonUtc = dayjs().utc().hour(12).minute(0).second(0).millisecond(0);
+    const slot = {
+      start: noonUtc.format("YYYY-MM-DDTHH:mm:ss[Z]"),
+      end: noonUtc.add(30, "minute").format("YYYY-MM-DDTHH:mm:ss[Z]"),
+    };
+    vi.mocked(BookingService.getAvailableSlots).mockResolvedValue({
+      ...slotsResponse,
+      data: { slots: [slot] },
+    } as any);
+    vi.mocked(BookingService.createBooking).mockResolvedValue({
+      code: 201,
+      message: "",
+      errors: null,
+      data: { booking: { id: "1" } },
+    } as any);
+
+    render(<PublicBookingPage publicId="abc123" />);
+    await screen.findByText("Alex Morgan");
+
+    const user = userEvent.setup();
+    const picker = screen.getByLabelText("Times shown in");
+    await user.click(picker);
+    await user.clear(picker);
+    await user.type(picker, "Tokyo");
+    await user.click(await screen.findByText("Asia/Tokyo (GMT+09:00)"));
+
+    await user.click(await screen.findByText("9:00 PM"));
+    await screen.findByText("Confirm your details");
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "guest@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /confirm booking/i }));
+
+    await screen.findByText("You're booked!");
+    expect(BookingService.createBooking).toHaveBeenCalledWith(
+      "abc123",
+      expect.objectContaining({
+        user_timezone: "Asia/Tokyo",
+        start_time: "21:00:00",
+        end_time: "21:30:00",
+      })
+    );
+  });
+
+  it("asks the backend for a day either side of the month", async () => {
+    render(<PublicBookingPage publicId="abc123" />);
+    await screen.findByText("Alex Morgan");
+
+    await waitFor(() => expect(BookingService.getAvailableSlots).toHaveBeenCalled());
+    const [, start, end] = vi.mocked(BookingService.getAvailableSlots).mock.calls[0];
+    const month = dayjs();
+    expect(start).toBe(month.startOf("month").subtract(1, "day").format("YYYY-MM-DD"));
+    expect(end).toBe(month.endOf("month").add(1, "day").format("YYYY-MM-DD"));
   });
 });

@@ -2,12 +2,14 @@
 
 import { Box, Button, Typography } from "@mui/material";
 import CheckIcon from "@mui/icons-material/Check";
-import dayjs, { Dayjs } from "dayjs";
+import { Dayjs } from "dayjs";
 import { AvailableSlot } from "@/types/schedule";
+import { inTimezone, timezoneLabel } from "@/utils/timezone";
 
 interface BookingSuccessProps {
   selectedDate: Dayjs;
   selectedSlot: AvailableSlot;
+  timezone: string;
   hostName: string;
   onBookAnother: () => void;
 }
@@ -15,6 +17,7 @@ interface BookingSuccessProps {
 const BookingSuccess: React.FC<BookingSuccessProps> = ({
   selectedDate,
   selectedSlot,
+  timezone,
   hostName,
   onBookAnother,
 }) => {
@@ -57,11 +60,14 @@ const BookingSuccess: React.FC<BookingSuccessProps> = ({
         <Typography variant="body2" sx={{ mb: 0.5 }}>
           <strong>
             {selectedDate.format("dddd, MMMM D")} at{" "}
-            {dayjs(selectedSlot.start).format("h:mm A")}
+            {inTimezone(selectedSlot.start, timezone).format("h:mm A")}
           </strong>
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           with {hostName}
+        </Typography>
+        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+          {timezoneLabel(timezone)}
         </Typography>
       </Box>
 

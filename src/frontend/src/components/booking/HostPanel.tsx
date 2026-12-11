@@ -1,15 +1,26 @@
 "use client";
 
-import { Avatar, Box, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import {
+  Autocomplete,
+  Avatar,
+  Box,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
 import PublicIcon from "@mui/icons-material/Public";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import NotesIcon from "@mui/icons-material/Notes";
 import { PublicHostProfile } from "@/types/booking";
+import { listTimezones, timezoneLabel } from "@/utils/timezone";
 
 interface HostPanelProps {
   profile: PublicHostProfile | null;
   duration: number;
   onDurationChange: (duration: number) => void;
+  timezone: string;
+  onTimezoneChange: (timezone: string) => void;
 }
 
 const DURATIONS = [15, 30, 60];
@@ -22,7 +33,13 @@ const initials = (name: string): string =>
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
-const HostPanel: React.FC<HostPanelProps> = ({ profile, duration, onDurationChange }) => {
+const HostPanel: React.FC<HostPanelProps> = ({
+  profile,
+  duration,
+  onDurationChange,
+  timezone,
+  onTimezoneChange,
+}) => {
   return (
     <Box
       sx={{
@@ -84,9 +101,18 @@ const HostPanel: React.FC<HostPanelProps> = ({ profile, duration, onDurationChan
       <Box sx={{ mt: 3, display: "flex", flexDirection: "column", gap: 1.75 }}>
         <Box sx={{ display: "flex", gap: 1.25, alignItems: "flex-start" }}>
           <PublicIcon fontSize="small" sx={{ color: "text.secondary", mt: 0.25 }} />
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Times shown in your local timezone
-          </Typography>
+          <Autocomplete
+            size="small"
+            fullWidth
+            disableClearable
+            options={listTimezones()}
+            value={timezone}
+            getOptionLabel={timezoneLabel}
+            onChange={(_event, value) => onTimezoneChange(value)}
+            renderInput={(params) => (
+              <TextField {...params} label="Times shown in" />
+            )}
+          />
         </Box>
         <Box sx={{ display: "flex", gap: 1.25, alignItems: "flex-start" }}>
           <EventAvailableIcon fontSize="small" sx={{ color: "text.secondary", mt: 0.25 }} />
