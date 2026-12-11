@@ -1,7 +1,12 @@
+import dayjs from "dayjs";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import EventCard, { calendarRangeParams, toCalendarEvents } from "./EventCard";
+import EventCard, {
+  calendarRangeParams,
+  toCalendarEvents,
+  toWorkingHourEvents,
+} from "./EventCard";
 import * as EventService from "@/services/event-service";
 import { CalendarBooking } from "@/types/event";
 
@@ -72,6 +77,24 @@ describe("toCalendarEvents", () => {
   });
 });
 
+describe("toWorkingHourEvents", () => {
+  it("turns each working window into a shaded background event", () => {
+    const events = toWorkingHourEvents([
+      { start: "2030-01-07T09:00:00Z", end: "2030-01-07T17:00:00Z" },
+      { start: "2030-01-08T09:00:00Z", end: "2030-01-08T17:00:00Z" },
+    ]);
+
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      start: "2030-01-07T09:00:00Z",
+      end: "2030-01-07T17:00:00Z",
+      display: "background",
+      classNames: ["fc-working-hours"],
+    });
+    expect(new Set(events.map((e) => e.id)).size).toBe(2);
+  });
+});
+
 describe("EventCard", () => {
   beforeEach(() => {
     vi.mocked(EventService.getCalendar).mockReset();
@@ -79,7 +102,7 @@ describe("EventCard", () => {
 
   it("loads the visible range and shows the bookings", async () => {
     vi.mocked(EventService.getCalendar).mockResolvedValue(
-      okResponse({ bookings: [booking], unavailable: [] })
+      okResponse({ bookings: [booking], unavailable: [], working_hours: [] })
     );
 
     render(<EventCard />);
@@ -93,7 +116,7 @@ describe("EventCard", () => {
 
   it("fetches a range once, not on every re-render", async () => {
     vi.mocked(EventService.getCalendar).mockResolvedValue(
-      okResponse({ bookings: [booking], unavailable: [] })
+      okResponse({ bookings: [booking], unavailable: [], working_hours: [] })
     );
 
     render(<EventCard />);
@@ -105,7 +128,7 @@ describe("EventCard", () => {
 
   it("no longer shows the hardcoded sample events", async () => {
     vi.mocked(EventService.getCalendar).mockResolvedValue(
-      okResponse({ bookings: [], unavailable: [] })
+      okResponse({ bookings: [], unavailable: [], working_hours: [] })
     );
 
     render(<EventCard />);
@@ -140,7 +163,7 @@ describe("booking requests", () => {
   const loadWith = (bookings: CalendarBooking[]) =>
     vi
       .mocked(EventService.getCalendar)
-      .mockResolvedValue(okResponse({ bookings, unavailable: [] }));
+      .mockResolvedValue(okResponse({ bookings, unavailable: [], working_hours: [] }));
 
   it("lists pending bookings in the requests panel, not confirmed ones", async () => {
     loadWith([booking, pendingBooking]);

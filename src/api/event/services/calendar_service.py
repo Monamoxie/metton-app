@@ -4,7 +4,7 @@ from typing import List
 import pytz
 
 from event.exceptions import ScheduleNotFoundError
-from event.models import ScheduleOverride
+from event.models import ScheduleOverride, ScheduleWeeklyHours
 from event.services.availability_service import AvailabilityService
 from event.services.booking_occurrence_service import BookingOccurrenceService
 from event.services.booking_invite_service import BookingInviteService
@@ -87,3 +87,50 @@ class CalendarService:
             }
             for override in overrides
         ]
+
+    @staticmethod
+    def get_working_hours(user: User, start_date: date, end_date: date) -> List[dict]:
+        """The windows the default schedule is open for bookings, as UTC ranges: the weekly
+        pattern, with date overrides applied (blocked days drop out, custom hours replace
+        the weekly ones). Same rules the booking page uses to offer slots."""
+        try:
+            schedule = ScheduleService.get_default_for_user(user)
+        except ScheduleNotFoundError:
+            return []
+
+        tz = pytz.timezone(schedule.timezone)
+        first_day = start_date - timedelta(days=1)
+        last_day = end_date + timedelta(days=1)
+
+        overrides = {
+            override.date: override
+            for override in ScheduleOverride.objects.filter(
+                schedule=schedule, date__range=(first_day, last_day)
+            )
+        }
+        weekly_hours_by_day: dict = {}
+        for entry in ScheduleWeeklyHours.objects.filter(schedule=schedule):
+            weekly_hours_by_day.setdefault(entry.day_of_week, []).append(
+                (entry.start_time, entry.end_time)
+            )
+
+        windows = []
+        current = first_day
+        while current <= last_day:
+            for start_time, end_time in AvailabilityService._windows_for_date(
+                current, overrides, weekly_hours_by_day
+            ):
+                windows.append(
+                    {
+                        "date": current,
+                        "start": tz.localize(datetime.combine(current, start_time)).astimezone(
+                            pytz.UTC
+                        ),
+                        "end": tz.localize(datetime.combine(current, end_time)).astimezone(
+                            pytz.UTC
+                        ),
+                    }
+                )
+            current += timedelta(days=1)
+
+        return sorted(windows, key=lambda window: window["start"])

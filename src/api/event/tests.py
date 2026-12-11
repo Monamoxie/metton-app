@@ -1291,6 +1291,49 @@ class CalendarViewTests(APITestCase):
     def _bookings(self, **params):
         return self._get(**params).json()["data"]["bookings"]
 
+    def _schedule(self, tz="UTC"):
+        schedule = Schedule.objects.create(
+            user=self.host, name="Working hours", timezone=tz, is_default=True
+        )
+        # Mon-Fri 09:00-17:00 (0=Sunday)
+        for day in range(1, 6):
+            ScheduleWeeklyHours.objects.create(
+                schedule=schedule, day_of_week=day, start_time=time(9), end_time=time(17)
+            )
+        return schedule
+
+    def _working_hours(self, **params):
+        return self._get(**params).json()["data"]["working_hours"]
+
+    def test_working_hours_follow_the_weekly_pattern_in_utc(self):
+        self._schedule(tz="America/New_York")
+
+        windows = self._working_hours(start="2030-01-07", end="2030-01-07")
+
+        # The range is Mon 7th; the endpoint adds a slack day either side (Sun 6th is closed, Tue 8th is open)
+        self.assertEqual(
+            [w["start"] for w in windows],
+            ["2030-01-07T14:00:00Z", "2030-01-08T14:00:00Z"],
+        )
+        self.assertEqual(windows[0]["end"], "2030-01-07T22:00:00Z")
+
+    def test_override_blocks_a_day_or_replaces_its_hours(self):
+        schedule = self._schedule()
+        ScheduleOverride.objects.create(schedule=schedule, date=date(2030, 1, 8), is_unavailable=True)
+        ScheduleOverride.objects.create(
+            schedule=schedule, date=date(2030, 1, 9), is_unavailable=False,
+            start_time=time(12), end_time=time(14),
+        )
+
+        windows = self._working_hours(start="2030-01-07", end="2030-01-09")
+
+        starts = {w["start"]: w["end"] for w in windows}
+        self.assertNotIn("2030-01-08T09:00:00Z", starts)
+        self.assertEqual(starts["2030-01-09T12:00:00Z"], "2030-01-09T14:00:00Z")
+
+    def test_no_schedule_means_no_working_hours(self):
+        self.assertEqual(self._working_hours(), [])
+
     def test_returns_bookings_in_range_as_utc_times(self):
         self._booking(timezone="America/New_York")
 

@@ -16,7 +16,8 @@ from event.services import CalendarService
 class CalendarView(APIView):
     """
     GET /api/v1/event/calendar/?start=YYYY-MM-DD&end=YYYY-MM-DD
-    -> the requester's own bookings (one entry per occurrence) and unavailable days in range.
+    -> the requester's own bookings (one entry per occurrence), unavailable days and
+    working-hour windows in range.
     Results include a day either side of the range, since start/end are the viewer's local
     dates and the server doesn't know their timezone.
     """
@@ -53,6 +54,10 @@ class CalendarView(APIView):
                 ).data,
                 "unavailable": CalendarUnavailableSerializer(
                     CalendarService.get_unavailable(request.user, start_date, end_date),
+                    many=True,
+                ).data,
+                "working_hours": CalendarUnavailableSerializer(
+                    CalendarService.get_working_hours(request.user, start_date, end_date),
                     many=True,
                 ).data,
             },

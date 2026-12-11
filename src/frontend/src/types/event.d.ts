@@ -31,4 +31,5 @@ export interface CalendarUnavailableDay {
 export interface CalendarData {
   bookings: CalendarBooking[];
   unavailable: CalendarUnavailableDay[];
+  working_hours: CalendarUnavailableDay[]; // same shape: a UTC window per day
 }

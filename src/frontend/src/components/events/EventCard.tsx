@@ -40,6 +40,20 @@ export function toCalendarEvents(bookings: CalendarBooking[]): EventInput[] {
   }));
 }
 
+// Soft background shading for the windows the host is open
+export function toWorkingHourEvents(
+  windows: { start: string; end: string }[]
+): EventInput[] {
+  return windows.map((window, idx) => ({
+    id: `working-${idx}`,
+    start: window.start,
+    end: window.end,
+    display: "background",
+    title: "",
+    classNames: ["fc-working-hours"],
+  }));
+}
+
 export default function EventCard() {
   const calendarRef = useRef<FullCalendar | null>(null);
 
@@ -58,6 +72,9 @@ export default function EventCard() {
   const [closedSlots, setClosedSlots] = useState<
     { start: string; end: string; reason: string }[]
   >([]);
+  const [workingHours, setWorkingHours] = useState<{ start: string; end: string }[]>(
+    []
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [bookings, setBookings] = useState<CalendarBooking[]>([]);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
@@ -98,6 +115,7 @@ export default function EventCard() {
     setLoadError(null);
     setBookings(data.bookings);
     setEvents(toCalendarEvents(data.bookings));
+    setWorkingHours(data.working_hours ?? []);
     setClosedSlots(
       data.unavailable.map((day) => ({
         start: day.start,
@@ -148,7 +166,9 @@ export default function EventCard() {
     rendering: "background",
     extendedProps: { reason: slot.reason },
   }));
-  const allEvents = [...events, ...backgroundEvents];
+  // Shade the hours the host is open, so the rest of the day reads as off
+  const workingHourEvents = toWorkingHourEvents(workingHours);
+  const allEvents = [...workingHourEvents, ...events, ...backgroundEvents];
 
   // Handle slot click (select)
   const handleDateSelect = (selectInfo: any) => {
