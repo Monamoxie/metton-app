@@ -16,6 +16,7 @@ from event.enums import BookingStatus, EventTypes
 from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError
+from event.signals import booking_accepted, booking_created, booking_declined
 from event.services import (
     AvailabilityService,
     BookingInviteService,
@@ -1661,6 +1662,106 @@ class LegacyBookingApprovalTests(TestCase):
         self.assertEqual(Event.objects.get(user=self.host).status, "confirmed")
         subjects = {call.args[1][0]: call.args[0] for call in mock_delay.call_args_list}
         self.assertEqual(subjects["guest@example.com"], "Confirmed: Intro call")
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class BookingSignalTests(TestCase):
+    """Booking lifecycle signals: sent after commit, one per event, and a failing receiver
+    can't undo a saved booking."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123"
+        )
+        self.received = []
+
+    def _listen(self, signal):
+        def receiver(sender, booking, **kwargs):
+            self.received.append((signal, booking.pk, booking.status))
+
+        signal.connect(receiver, weak=False)
+        self.addCleanup(signal.disconnect, receiver)
+        return receiver
+
+    def _data(self):
+        tomorrow = date.today() + timedelta(days=1)
+        return {
+            "repeat_type": "none",
+            "start_date": tomorrow,
+            "start_time": time(10, 0),
+            "end_date": tomorrow,
+            "end_time": time(10, 30),
+            "user_timezone": "UTC",
+            "email": "guest@example.com",
+            "title": "Intro call",
+        }
+
+    def _approval(self, required):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_or_create_default_for_user(self.host),
+            requires_approval=required,
+        )
+
+    def test_creating_a_booking_sends_booking_created_once_it_has_committed(self, mock_delay):
+        self._approval(False)
+        self._listen(booking_created)
+
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            booking = BookingService.create_booking(self.host, self._data())
+        self.assertEqual(self.received, [])  # nothing yet: the transaction hasn't committed
+
+        for callback in callbacks:
+            callback()
+
+        self.assertEqual(self.received, [(booking_created, booking.pk, "confirmed")])
+
+    def test_accepting_and_declining_send_their_own_signals(self, mock_delay):
+        self._approval(True)
+        self._listen(booking_accepted)
+        self._listen(booking_declined)
+        with self.captureOnCommitCallbacks(execute=True):
+            first = BookingService.create_booking(self.host, self._data())
+            second_data = {**self._data(), "start_time": time(12, 0), "end_time": time(12, 30)}
+            second = BookingService.create_booking(self.host, second_data)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            BookingService.accept_booking(first)
+            BookingService.decline_booking(second)
+
+        self.assertEqual(
+            self.received,
+            [
+                (booking_accepted, first.pk, "confirmed"),
+                (booking_declined, second.pk, "declined"),
+            ],
+        )
+
+    def test_the_email_receiver_sends_a_request_for_pending_and_a_confirmation_otherwise(
+        self, mock_delay
+    ):
+        self._approval(True)
+        with self.captureOnCommitCallbacks(execute=True):
+            BookingService.create_booking(self.host, self._data())
+
+        subjects = {call.args[0] for call in mock_delay.call_args_list}
+        self.assertEqual(subjects, {"Request received: Intro call", "Booking request: Intro call"})
+
+    def test_a_failing_receiver_does_not_undo_the_booking_or_stop_the_others(self, mock_delay):
+        self._approval(False)
+
+        def broken(sender, booking, **kwargs):
+            raise RuntimeError("webhook down")
+
+        booking_created.connect(broken, weak=False)
+        self.addCleanup(booking_created.disconnect, broken)
+        self._listen(booking_created)
+
+        with self.assertLogs("event.services.booking_service", level="ERROR"):
+            with self.captureOnCommitCallbacks(execute=True):
+                booking = BookingService.create_booking(self.host, self._data())
+
+        self.assertTrue(Event.objects.filter(pk=booking.pk).exists())
+        self.assertEqual(len(self.received), 1)  # the other receiver still ran
 
 
 @patch("dashboard.tasks.email_sender.delay")

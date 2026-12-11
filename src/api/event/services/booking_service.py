@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from django.db import transaction
@@ -11,12 +12,10 @@ from event.exceptions import (
 from event.models import Event, ScheduleBookingRules
 from event.services.availability_service import AvailabilityService
 from event.services.schedule_service import ScheduleService
-from event.utils import (
-    send_booking_confirmation_emails,
-    send_booking_declined_email,
-    send_booking_request_emails,
-)
+from event.signals import booking_accepted, booking_created, booking_declined
 from identity.models.user import User
+
+logger = logging.getLogger(__name__)
 
 ALL_DAYS = [str(day) for day in range(7)]
 
@@ -114,13 +113,29 @@ class BookingService:
         return cls.initial_status(cls._booking_rules(host).requires_approval)
 
     @staticmethod
-    def notify_new_booking(booking: Event) -> None:
-        """Queue the emails for a just-saved booking once it's committed: a request for
-        the host to decide on, or a confirmation with the calendar invite."""
-        if booking.status == BookingStatus.PENDING.value:
-            transaction.on_commit(lambda: send_booking_request_emails(booking))
-        else:
-            transaction.on_commit(lambda: send_booking_confirmation_emails(booking))
+    def _emit_on_commit(signal, booking: Event) -> None:
+        """Send a booking lifecycle signal once the surrounding transaction commits. Uses
+        send_robust so one failing receiver (an email, a future webhook) is logged and
+        can't fail a booking that is already saved or stop the other receivers."""
+
+        def send():
+            for receiver, result in signal.send_robust(
+                sender=BookingService, booking=booking
+            ):
+                if isinstance(result, Exception):
+                    logger.error(
+                        "Booking signal receiver %s failed for booking %s",
+                        getattr(receiver, "__name__", receiver),
+                        booking.pk,
+                        exc_info=result,
+                    )
+
+        transaction.on_commit(send)
+
+    @classmethod
+    def notify_new_booking(cls, booking: Event) -> None:
+        """Announce a just-saved booking (receivers email the guest and host)."""
+        cls._emit_on_commit(booking_created, booking)
 
     @classmethod
     def accept_booking(cls, booking: Event) -> Event:
@@ -153,7 +168,7 @@ class BookingService:
 
         booking.status = BookingStatus.CONFIRMED.value
         booking.save(update_fields=["status"])
-        transaction.on_commit(lambda: send_booking_confirmation_emails(booking))
+        cls._emit_on_commit(booking_accepted, booking)
 
         return booking
 
@@ -166,7 +181,7 @@ class BookingService:
 
             booking.status = BookingStatus.DECLINED.value
             booking.save(update_fields=["status"])
-            transaction.on_commit(lambda: send_booking_declined_email(booking))
+            cls._emit_on_commit(booking_declined, booking)
 
         return booking
 
