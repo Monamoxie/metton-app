@@ -3,10 +3,11 @@ import os
 from zoneinfo import ZoneInfo
 
 from core import settings
-from event.enums import RecurrenceTypes
+from event.enums import BookingStatus, RecurrenceTypes
 from event.exceptions import ScheduleNotFoundError
 from event.models import Event
 from event.services.booking_invite_service import BookingInviteService
+from event.services.booking_manage_service import BookingManageService
 from event.services.schedule_service import ScheduleService
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,11 @@ def send_booking_confirmation_emails(event: Event) -> bool:
             f"Confirmed: {context['title']}",
             guest_emails,
             os.path.join(EMAIL_TEMPLATE_DIR, "booking_confirmation_guest.email.html"),
-            {**context, "when": _describe_when(event, event.timezone)},
+            {
+                **context,
+                "when": _describe_when(event, event.timezone),
+                "manage_url": BookingManageService.manage_url(event),
+            },
             [attachment],
         )
         email_sender.delay(
@@ -75,6 +80,7 @@ def send_booking_request_emails(event: Event) -> bool:
                 "message": f"Your booking request has been sent to {context['host_name']}. "
                 "You'll get another email once they respond.",
                 "when": _describe_when(event, event.timezone),
+                "manage_url": BookingManageService.manage_url(event),
             },
         )
         email_sender.delay(
@@ -116,6 +122,134 @@ def send_booking_declined_email(event: Event) -> bool:
         )
     except Exception:
         logger.exception("Failed to send booking declined email for %s", event.id)
+        return False
+
+    return True
+
+
+def send_booking_cancelled_emails(
+    event: Event, cancelled_by: str, previous_status: str = ""
+) -> bool:
+    """Tell both sides a booking was called off. If a calendar invite was ever sent (the
+    booking had been confirmed) a CANCEL goes with it, so it comes off their calendars."""
+    from dashboard.tasks import email_sender
+
+    try:
+        host = event.user
+        context = _booking_context(event)
+        guest_emails = BookingInviteService.guest_emails(event)
+        guest_label = ", ".join(guest_emails)
+
+        attachments = None
+        if previous_status == BookingStatus.CONFIRMED.value:
+            attachments = [
+                [
+                    BookingInviteService.FILENAME,
+                    BookingInviteService.build_ics(
+                        event, context["host_name"], host.email, cancelled=True
+                    ),
+                    BookingInviteService.CANCEL_MIMETYPE,
+                ]
+            ]
+
+        by_host = cancelled_by == "host"
+        email_sender.delay(
+            f"Cancelled: {context['title']}",
+            guest_emails,
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "Booking cancelled",
+                "message": f"{context['host_name']} has cancelled this booking."
+                if by_host
+                else "You cancelled this booking.",
+                "when": _describe_when(event, event.timezone),
+            },
+            attachments,
+        )
+        email_sender.delay(
+            f"Cancelled: {context['title']}",
+            [host.email],
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "Booking cancelled",
+                "message": "You cancelled this booking."
+                if by_host
+                else f"{guest_label} cancelled this booking.",
+                "when": _describe_when(event, _host_timezone(event)),
+            },
+            attachments,
+        )
+    except Exception:
+        logger.exception("Failed to send booking cancelled emails for %s", event.id)
+        return False
+
+    return True
+
+
+def send_booking_rescheduled_emails(event: Event) -> bool:
+    """A booking moved to a new time. Confirmed: both sides get the new time and an updated
+    invite (same UID, higher SEQUENCE, so it replaces the old one). Back to pending: the
+    host is asked to approve the new time and the guest is told it's waiting."""
+    from dashboard.tasks import email_sender
+
+    try:
+        host = event.user
+        context = _booking_context(event)
+        guest_emails = BookingInviteService.guest_emails(event)
+        guest_when = _describe_when(event, event.timezone)
+        host_when = _describe_when(event, _host_timezone(event))
+        manage_url = BookingManageService.manage_url(event)
+
+        if event.status == BookingStatus.CONFIRMED.value:
+            attachment = [
+                [
+                    BookingInviteService.FILENAME,
+                    BookingInviteService.build_ics(event, context["host_name"], host.email),
+                    BookingInviteService.MIMETYPE,
+                ]
+            ]
+            guest_message = f"Your booking with {context['host_name']} has moved to the time below."
+            host_message = f"{guest_emails[0] if guest_emails else 'The guest'} moved this booking to the time below."
+            guest_heading = host_heading = "Booking rescheduled"
+        else:
+            attachment = None
+            guest_message = (
+                f"Your new time has been sent to {context['host_name']} for approval. "
+                "You'll get another email once they respond."
+            )
+            host_message = "A guest moved their booking. Open your calendar to accept or decline the new time."
+            guest_heading = "Reschedule request received"
+            host_heading = "Rescheduled booking needs your approval"
+
+        email_sender.delay(
+            f"Rescheduled: {context['title']}",
+            guest_emails,
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": guest_heading,
+                "message": guest_message,
+                "when": guest_when,
+                "manage_url": manage_url,
+            },
+            attachment,
+        )
+        email_sender.delay(
+            f"Rescheduled: {context['title']}",
+            [host.email],
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": host_heading,
+                "message": host_message,
+                "when": host_when,
+            },
+            attachment,
+        )
+    except Exception:
+        logger.exception("Failed to send booking rescheduled emails for %s", event.id)
         return False
 
     return True

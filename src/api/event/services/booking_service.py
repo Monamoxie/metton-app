@@ -1,18 +1,31 @@
 import logging
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
+from django.utils import timezone
 
 from event.enums import BookingStatus, EventTypes, RepeatOption
 from event.exceptions import (
     BookingConflictError,
+    BookingInPastError,
+    BookingNotActiveError,
     BookingNotPendingError,
+    BookingNotReschedulableError,
     ScheduleNotFoundError,
 )
 from event.models import Event, ScheduleBookingRules
 from event.services.availability_service import AvailabilityService
+from event.services.booking_invite_service import BookingInviteService
 from event.services.schedule_service import ScheduleService
-from event.signals import booking_accepted, booking_created, booking_declined
+from event.signals import (
+    booking_accepted,
+    booking_cancelled,
+    booking_created,
+    booking_declined,
+    booking_rescheduled,
+)
 from identity.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -113,14 +126,14 @@ class BookingService:
         return cls.initial_status(cls._booking_rules(host).requires_approval)
 
     @staticmethod
-    def _emit_on_commit(signal, booking: Event) -> None:
+    def _emit_on_commit(signal, booking: Event, **extra) -> None:
         """Send a booking lifecycle signal once the surrounding transaction commits. Uses
         send_robust so one failing receiver (an email, a future webhook) is logged and
         can't fail a booking that is already saved or stop the other receivers."""
 
         def send():
             for receiver, result in signal.send_robust(
-                sender=BookingService, booking=booking
+                sender=BookingService, booking=booking, **extra
             ):
                 if isinstance(result, Exception):
                     logger.error(
@@ -184,6 +197,97 @@ class BookingService:
             cls._emit_on_commit(booking_declined, booking)
 
         return booking
+
+    @classmethod
+    def cancel_booking(cls, booking: Event, cancelled_by: str) -> Event:
+        """Call off a pending or confirmed booking. cancelled_by is "host" or "guest" and
+        only changes who the emails are written to. A repeating booking is cancelled whole."""
+        with transaction.atomic():
+            cls._lock_host(booking.user)
+            booking.refresh_from_db()
+            cls._require_active(booking)
+            cls._require_upcoming(booking)
+
+            previous_status = booking.status
+            booking.status = BookingStatus.CANCELLED.value
+            booking.revision += 1
+            booking.save(update_fields=["status", "revision"])
+            cls._emit_on_commit(
+                booking_cancelled,
+                booking,
+                cancelled_by=cancelled_by,
+                previous_status=previous_status,
+            )
+
+        return booking
+
+    @classmethod
+    def reschedule_booking(cls, booking: Event, validated_data: dict[str, Any]) -> Event:
+        """Move a one-off booking to a new time. The clash check runs again, ignoring the
+        booking's own old slot, and if the host approves bookings by hand it goes back to
+        pending for them to approve the new time."""
+        with transaction.atomic():
+            cls._lock_host(booking.user)
+            booking.refresh_from_db()
+            cls._require_active(booking)
+            cls._require_upcoming(booking)
+            if BookingInviteService.recurring_days(booking):
+                raise BookingNotReschedulableError()
+
+            new_start = datetime.combine(
+                validated_data["start_date"],
+                validated_data["start_time"],
+                tzinfo=ZoneInfo(validated_data["user_timezone"]),
+            )
+            if new_start <= timezone.now():
+                raise BookingInPastError()
+
+            rules = cls._booking_rules(booking.user)
+            if not rules.allow_multiple_per_slot and AvailabilityService.has_conflicting_booking(
+                booking.user,
+                validated_data["start_date"],
+                validated_data["start_time"],
+                validated_data["end_date"],
+                validated_data["end_time"],
+                validated_data["user_timezone"],
+                rules.buffer_before_minutes,
+                rules.buffer_after_minutes,
+                exclude_booking_id=booking.pk,
+            ):
+                raise BookingConflictError()
+
+            booking.start_date = validated_data["start_date"]
+            booking.start_time = validated_data["start_time"]
+            booking.end_date = validated_data["end_date"]
+            booking.end_time = validated_data["end_time"]
+            booking.timezone = validated_data["user_timezone"]
+            booking.status = cls.initial_status(rules.requires_approval)
+            booking.revision += 1
+            booking.save()
+            cls._emit_on_commit(booking_rescheduled, booking)
+
+        return booking
+
+    @staticmethod
+    def _require_active(booking: Event) -> None:
+        if booking.status not in (
+            BookingStatus.PENDING.value,
+            BookingStatus.CONFIRMED.value,
+        ):
+            raise BookingNotActiveError()
+
+    @staticmethod
+    def _require_upcoming(booking: Event) -> None:
+        """A one-off booking can only be changed before it starts, a repeating one until its
+        last day."""
+        if BookingInviteService.recurring_days(booking):
+            if booking.end_recur and booking.end_recur < timezone.now().date():
+                raise BookingInPastError()
+            return
+
+        start, _ = BookingInviteService.first_occurrence_window(booking)
+        if start <= timezone.now():
+            raise BookingInPastError()
 
     @staticmethod
     def _require_pending(booking: Event) -> None:

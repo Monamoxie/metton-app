@@ -1,10 +1,14 @@
 from django.urls import path
 
 from event.views import (
+    BookingCancelView,
     BookingDecisionView,
     BookingView,
     CalendarView,
     CreateBookingView,
+    ManagedBookingCancelView,
+    ManagedBookingRescheduleView,
+    ManagedBookingView,
     PublicProfileView,
     ScheduleDetailView,
     ScheduleOverrideView,
@@ -24,6 +28,22 @@ urlpatterns = [
         "bookings/<uuid:booking_id>/decline/",
         BookingDecisionView.as_view(action="decline"),
         name="booking-decline",
+    ),
+    path(
+        "bookings/<uuid:booking_id>/cancel/",
+        BookingCancelView.as_view(),
+        name="booking-cancel",
+    ),
+    path("manage/<str:token>/", ManagedBookingView.as_view(), name="managed-booking"),
+    path(
+        "manage/<str:token>/cancel/",
+        ManagedBookingCancelView.as_view(),
+        name="managed-booking-cancel",
+    ),
+    path(
+        "manage/<str:token>/reschedule/",
+        ManagedBookingRescheduleView.as_view(),
+        name="managed-booking-reschedule",
     ),
     path(
         "schedule/overrides/",

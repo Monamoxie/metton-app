@@ -18,9 +18,18 @@ class BookingInviteService:
 
     FILENAME = "invite.ics"
     MIMETYPE = "text/calendar; method=REQUEST; charset=UTF-8"
+    CANCEL_MIMETYPE = "text/calendar; method=CANCEL; charset=UTF-8"
 
     @classmethod
-    def build_ics(cls, event: Event, organizer_name: str, organizer_email: str) -> str:
+    def build_ics(
+        cls,
+        event: Event,
+        organizer_name: str,
+        organizer_email: str,
+        cancelled: bool = False,
+    ) -> str:
+        """The invite for this booking; cancelled=True builds the CANCEL for a booking whose
+        invite went out earlier. event.revision is the SEQUENCE, so clients replace the old one."""
         tz = ZoneInfo(event.timezone)
         days = cls.recurring_days(event)
         start, end = cls.first_occurrence_window(event)
@@ -28,13 +37,12 @@ class BookingInviteService:
         calendar = Calendar()
         calendar.add("prodid", "-//Metton//Booking//EN")
         calendar.add("version", "2.0")
-        calendar.add("method", "REQUEST")
+        calendar.add("method", "CANCEL" if cancelled else "REQUEST")
 
         invite = CalendarEvent()
         invite.add("uid", f"{event.id}@metton")
-        # Bump on reschedule/cancel so calendar clients replace this invite instead of duplicating it
-        invite.add("sequence", 0)
-        invite.add("status", "CONFIRMED")
+        invite.add("sequence", event.revision)
+        invite.add("status", "CANCELLED" if cancelled else "CONFIRMED")
         invite.add("dtstamp", datetime.now(dt_timezone.utc))
         invite.add("dtstart", start)
         invite.add("dtend", end)

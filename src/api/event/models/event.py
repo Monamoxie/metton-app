@@ -23,6 +23,9 @@ class Event(models.Model):
         default=BookingStatus.CONFIRMED.value,
         max_length=10,
     )
+    # Counts reschedules and cancellations. Goes into the calendar invite as SEQUENCE, so
+    # calendar apps replace the old invite instead of adding a second one.
+    revision = models.PositiveIntegerField(default=0)
     note = models.TextField("note", blank=True, max_length=250)
     timezone = models.CharField("timezone", blank=True, max_length=100)
     attendees = models.TextField("attendee_emails", blank=True)

@@ -110,6 +110,7 @@ class AvailabilityService:
         buffer_after_minutes: int = 0,
         frequency: str = "",
         end_recur: Optional[date_cls] = None,
+        exclude_booking_id=None,
     ) -> bool:
         """True if any occurrence of the candidate booking overlaps any occurrence of the
         host's existing PUBLIC bookings, once both sides are converted to UTC. Mirrors the
@@ -123,7 +124,10 @@ class AvailabilityService:
 
         last_date = end_recur if end_recur and frequency else end_date
         existing_bookings = cls._existing_bookings_in_utc(
-            host, start_date - timedelta(days=1), last_date + timedelta(days=1)
+            host,
+            start_date - timedelta(days=1),
+            last_date + timedelta(days=1),
+            exclude_booking_id=exclude_booking_id,
         )
 
         for candidate in candidates:
@@ -160,11 +164,17 @@ class AvailabilityService:
         )
 
     @classmethod
-    def _existing_bookings_in_utc(cls, user: User, start_date, end_date) -> List[dict]:
+    def _existing_bookings_in_utc(
+        cls, user: User, start_date, end_date, exclude_booking_id=None
+    ) -> List[dict]:
         """Every occurrence of the user's PUBLIC bookings starting within [start_date,
         end_date] (by each booking's own local date)."""
         result = []
-        for booking in cls.public_bookings_in_range(user, start_date, end_date):
+        bookings = cls.public_bookings_in_range(user, start_date, end_date)
+        if exclude_booking_id is not None:
+            # A booking being moved mustn't clash with where it used to be
+            bookings = bookings.exclude(pk=exclude_booking_id)
+        for booking in bookings:
             result.extend(
                 BookingOccurrenceService.occurrences_in_utc(
                     booking.start_date,

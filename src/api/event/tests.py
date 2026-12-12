@@ -15,11 +15,18 @@ from rest_framework.test import APITestCase
 from event.enums import BookingStatus, EventTypes
 from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
-from event.exceptions import BookingConflictError
-from event.signals import booking_accepted, booking_created, booking_declined
+from event.exceptions import BookingConflictError, InvalidBookingLinkError
+from event.signals import (
+    booking_accepted,
+    booking_cancelled,
+    booking_created,
+    booking_declined,
+    booking_rescheduled,
+)
 from event.services import (
     AvailabilityService,
     BookingInviteService,
+    BookingManageService,
     BookingService,
     ScheduleService,
 )
@@ -1762,6 +1769,442 @@ class BookingSignalTests(TestCase):
 
         self.assertTrue(Event.objects.filter(pk=booking.pk).exists())
         self.assertEqual(len(self.received), 1)  # the other receiver still ran
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class BookingCancelRescheduleTests(APITestCase):
+    """Cancel (host or guest) and reschedule (guest) a booking. 2030-01-08 is a Tuesday."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123", name="Host Person"
+        )
+        self.other_host = User.objects.create_user(
+            email="other@example.com", password="password123"
+        )
+        ScheduleService.get_or_create_default_for_user(self.host)
+
+    def _booking(self, host=None, **overrides):
+        fields = {
+            "user": host or self.host,
+            "title": "Intro call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": date(2030, 1, 8),
+            "start_time": time(10, 0),
+            "end_date": date(2030, 1, 8),
+            "end_time": time(10, 30),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+            "status": "confirmed",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def _token(self, booking):
+        return BookingManageService.make_token(booking)
+
+    def _manage(self, booking, suffix=""):
+        return f"/api/v1/event/manage/{self._token(booking)}/{suffix}"
+
+    def _new_time(self, **overrides):
+        data = {
+            "start_date": "2030-01-09",
+            "start_time": "14:00:00",
+            "end_date": "2030-01-09",
+            "end_time": "14:30:00",
+            "user_timezone": "UTC",
+        }
+        data.update(overrides)
+        return data
+
+    def _post(self, url, data=None):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(url, data or {}, format="json")
+
+    # -- the signed link ------------------------------------------------------------
+
+    def test_a_token_leads_back_to_its_booking(self, mock_delay):
+        booking = self._booking()
+
+        found = BookingManageService.booking_for_token(self._token(booking))
+
+        self.assertEqual(found.pk, booking.pk)
+
+    def test_a_tampered_expired_or_orphaned_token_is_rejected(self, mock_delay):
+        booking = self._booking()
+        token = self._token(booking)
+
+        with self.assertRaises(InvalidBookingLinkError):
+            BookingManageService.booking_for_token(token[:-2] + "xx")
+        with self.assertRaises(InvalidBookingLinkError):
+            BookingManageService.booking_for_token("not-a-token")
+        with patch.object(BookingManageService, "MAX_AGE_SECONDS", -1):
+            with self.assertRaises(InvalidBookingLinkError):
+                BookingManageService.booking_for_token(token)
+
+        orphan = self._token(booking)
+        booking.delete()
+        with self.assertRaises(InvalidBookingLinkError):
+            BookingManageService.booking_for_token(orphan)
+
+    def test_a_token_for_another_purpose_is_rejected(self, mock_delay):
+        from django.core import signing
+
+        booking = self._booking()
+        forged = signing.dumps(str(booking.id), salt="something.else")
+
+        with self.assertRaises(InvalidBookingLinkError):
+            BookingManageService.booking_for_token(forged)
+
+    def test_the_guest_confirmation_email_carries_the_manage_link(self, mock_delay):
+        booking = self._booking(status="pending")
+        with self.settings(FRONTEND_BASE_URL="https://app.example.com/"):
+            with self.captureOnCommitCallbacks(execute=True):
+                BookingService.accept_booking(booking)
+
+        by_recipient = {call.args[1][0]: call.args[3] for call in mock_delay.call_args_list}
+        self.assertTrue(
+            by_recipient["guest@example.com"]["manage_url"].startswith(
+                "https://app.example.com/manage/"
+            )
+        )
+        self.assertNotIn("manage_url", by_recipient["host@example.com"])
+
+    def test_guest_can_look_up_their_booking_by_link(self, mock_delay):
+        booking = self._booking()
+
+        response = self.client.get(self._manage(booking))
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]["booking"]
+        self.assertEqual(data["host_name"], "Host Person")
+        self.assertEqual(data["host_public_id"], self.host.public_id)
+        self.assertEqual(data["start"], "2030-01-08T10:00:00Z")
+        self.assertTrue(data["can_cancel"])
+        self.assertTrue(data["can_reschedule"])
+
+    def test_a_bad_link_is_a_404(self, mock_delay):
+        response = self.client.get("/api/v1/event/manage/garbage/")
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_repeating_booking_can_be_cancelled_but_not_rescheduled_by_the_guest(
+        self, mock_delay
+    ):
+        booking = self._booking(frequency="2", end_recur=date(2030, 3, 5))
+
+        data = self.client.get(self._manage(booking)).json()["data"]["booking"]
+
+        self.assertTrue(data["is_recurring"])
+        self.assertTrue(data["can_cancel"])
+        self.assertFalse(data["can_reschedule"])
+
+    # -- cancelling -----------------------------------------------------------------
+
+    def test_host_cancels_their_booking_and_both_sides_are_emailed(self, mock_delay):
+        booking = self._booking()
+        self.client.force_authenticate(user=self.host)
+
+        response = self._post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        self.assertEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "cancelled")
+        self.assertEqual(booking.revision, 1)
+        calls = {call.args[1][0]: call for call in mock_delay.call_args_list}
+        self.assertEqual(set(calls), {"guest@example.com", "host@example.com"})
+        self.assertIn("Host Person has cancelled", calls["guest@example.com"].args[3]["message"])
+        self.assertEqual(calls["host@example.com"].args[3]["message"], "You cancelled this booking.")
+
+    def test_cancelling_sends_a_calendar_cancel_that_replaces_the_invite(self, mock_delay):
+        booking = self._booking()
+        self.client.force_authenticate(user=self.host)
+
+        self._post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        filename, ics, mimetype = mock_delay.call_args_list[0].args[4][0]
+        calendar = Calendar.from_ical(ics)
+        vevent = calendar.walk("VEVENT")[0]
+        self.assertEqual(calendar["METHOD"], "CANCEL")
+        self.assertEqual(str(vevent["STATUS"]), "CANCELLED")
+        self.assertEqual(str(vevent["UID"]), f"{booking.id}@metton")
+        self.assertEqual(int(vevent["SEQUENCE"]), 1)
+        self.assertIn("method=CANCEL", mimetype)
+
+    def test_cancelling_a_pending_booking_sends_no_invite_cancel(self, mock_delay):
+        booking = self._booking(status="pending")
+        self.client.force_authenticate(user=self.host)
+
+        self._post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        for call in mock_delay.call_args_list:
+            self.assertIsNone(call.args[4])
+
+    def test_a_host_cannot_cancel_someone_elses_booking(self, mock_delay):
+        booking = self._booking(host=self.other_host)
+        self.client.force_authenticate(user=self.host)
+
+        response = self._post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        self.assertEqual(response.status_code, 404)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "confirmed")
+
+    def test_cancelling_needs_a_login(self, mock_delay):
+        booking = self._booking()
+
+        response = self.client.post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_guest_cancels_through_their_link_and_the_host_is_told(self, mock_delay):
+        booking = self._booking()
+
+        response = self._post(self._manage(booking, "cancel/"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["booking"]["status"], "cancelled")
+        calls = {call.args[1][0]: call for call in mock_delay.call_args_list}
+        self.assertEqual(calls["guest@example.com"].args[3]["message"], "You cancelled this booking.")
+        self.assertIn("guest@example.com cancelled", calls["host@example.com"].args[3]["message"])
+
+    def test_cancelling_twice_is_a_conflict_and_sends_no_more_email(self, mock_delay):
+        booking = self._booking()
+        self._post(self._manage(booking, "cancel/"))
+        mock_delay.reset_mock()
+
+        response = self._post(self._manage(booking, "cancel/"))
+
+        self.assertEqual(response.status_code, 409)
+        mock_delay.assert_not_called()
+
+    def test_a_declined_booking_cannot_be_cancelled(self, mock_delay):
+        booking = self._booking(status="declined")
+
+        response = self._post(self._manage(booking, "cancel/"))
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_a_booking_that_has_started_cannot_be_cancelled(self, mock_delay):
+        booking = self._booking(start_date=date(2020, 1, 7), end_date=date(2020, 1, 7))
+
+        response = self._post(self._manage(booking, "cancel/"))
+
+        self.assertEqual(response.status_code, 422)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "confirmed")
+
+    def test_a_cancelled_booking_frees_its_slot_and_leaves_the_calendar(self, mock_delay):
+        booking = self._booking()
+        self.client.force_authenticate(user=self.host)
+        self._post(f"/api/v1/event/bookings/{booking.id}/cancel/")
+
+        calendar = self.client.get(
+            "/api/v1/event/calendar/", {"start": "2030-01-07", "end": "2030-01-13"}
+        )
+        again = BookingService.create_booking(
+            self.host,
+            {
+                "repeat_type": "no",
+                "start_date": date(2030, 1, 8),
+                "start_time": time(10, 0),
+                "end_date": date(2030, 1, 8),
+                "end_time": time(10, 30),
+                "user_timezone": "UTC",
+                "email": "someone@example.com",
+            },
+        )
+
+        self.assertEqual(calendar.json()["data"]["bookings"], [])
+        self.assertEqual(again.status, "confirmed")
+
+    def test_cancelling_a_repeating_booking_cancels_the_whole_series(self, mock_delay):
+        booking = self._booking(frequency="2", end_recur=date(2030, 3, 5))
+
+        response = self._post(self._manage(booking, "cancel/"))
+
+        self.assertEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "cancelled")
+
+    # -- rescheduling ---------------------------------------------------------------
+
+    def test_guest_moves_a_booking_and_both_sides_get_an_updated_invite(self, mock_delay):
+        booking = self._booking()
+
+        response = self._post(self._manage(booking, "reschedule/"), self._new_time())
+
+        self.assertEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual((booking.start_date, booking.start_time), (date(2030, 1, 9), time(14, 0)))
+        self.assertEqual(booking.status, "confirmed")
+        self.assertEqual(booking.revision, 1)
+        calls = {call.args[1][0]: call for call in mock_delay.call_args_list}
+        self.assertEqual(set(calls), {"guest@example.com", "host@example.com"})
+        _, ics, mimetype = calls["guest@example.com"].args[4][0]
+        vevent = Calendar.from_ical(ics).walk("VEVENT")[0]
+        self.assertEqual(str(vevent["UID"]), f"{booking.id}@metton")  # same UID: replaces the old
+        self.assertEqual(int(vevent["SEQUENCE"]), 1)
+        self.assertEqual(vevent["DTSTART"].dt.hour, 14)
+        self.assertIn("method=REQUEST", mimetype)
+        self.assertIn("manage_url", calls["guest@example.com"].args[3])
+
+    def test_the_booking_may_move_onto_part_of_its_own_old_slot(self, mock_delay):
+        booking = self._booking()
+
+        response = self._post(
+            self._manage(booking, "reschedule/"),
+            self._new_time(
+                start_date="2030-01-08", start_time="10:15:00", end_date="2030-01-08", end_time="10:45:00"
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_moving_onto_another_booking_is_a_clash(self, mock_delay):
+        booking = self._booking()
+        self._booking(
+            start_date=date(2030, 1, 9),
+            end_date=date(2030, 1, 9),
+            start_time=time(14, 0),
+            end_time=time(14, 30),
+            attendees="someone@example.com",
+        )
+
+        response = self._post(self._manage(booking, "reschedule/"), self._new_time())
+
+        self.assertEqual(response.status_code, 422)
+        booking.refresh_from_db()
+        self.assertEqual(booking.start_date, date(2030, 1, 8))
+        mock_delay.assert_not_called()
+
+    def test_a_booking_that_needs_approval_goes_back_to_pending_when_moved(self, mock_delay):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_default_for_user(self.host), requires_approval=True
+        )
+        booking = self._booking()
+
+        self._post(self._manage(booking, "reschedule/"), self._new_time())
+
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "pending")
+        calls = {call.args[1][0]: call.args[3] for call in mock_delay.call_args_list}
+        self.assertEqual(calls["host@example.com"]["heading"], "Rescheduled booking needs your approval")
+        self.assertEqual(calls["guest@example.com"]["heading"], "Reschedule request received")
+        for call in mock_delay.call_args_list:
+            self.assertIsNone(call.args[4])
+
+    def test_a_repeating_booking_cannot_be_rescheduled(self, mock_delay):
+        booking = self._booking(frequency="2", end_recur=date(2030, 3, 5))
+
+        response = self._post(self._manage(booking, "reschedule/"), self._new_time())
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_cannot_reschedule_into_the_past_or_a_cancelled_booking(self, mock_delay):
+        booking = self._booking()
+
+        past = self._post(
+            self._manage(booking, "reschedule/"),
+            self._new_time(start_date="2020-01-09", end_date="2020-01-09"),
+        )
+        self._post(self._manage(booking, "cancel/"))
+        cancelled = self._post(self._manage(booking, "reschedule/"), self._new_time())
+
+        self.assertEqual(past.status_code, 422)
+        self.assertEqual(cancelled.status_code, 409)
+
+    def test_bad_reschedule_input_is_a_validation_error(self, mock_delay):
+        booking = self._booking()
+
+        backwards = self._post(
+            self._manage(booking, "reschedule/"),
+            self._new_time(start_time="15:00:00", end_time="14:00:00"),
+        )
+        bad_zone = self._post(
+            self._manage(booking, "reschedule/"), self._new_time(user_timezone="Mars/Olympus")
+        )
+
+        self.assertEqual(backwards.status_code, 422)
+        self.assertEqual(bad_zone.status_code, 422)
+        booking.refresh_from_db()
+        self.assertEqual(booking.revision, 0)
+
+    def test_rescheduling_uses_the_guests_timezone(self, mock_delay):
+        booking = self._booking()
+
+        self._post(
+            self._manage(booking, "reschedule/"),
+            self._new_time(user_timezone="America/New_York"),
+        )
+
+        booking.refresh_from_db()
+        self.assertEqual(booking.timezone, "America/New_York")
+        self.assertEqual(booking.start_time, time(14, 0))  # the guest's own clock time
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class BookingCancelRescheduleSignalTests(TestCase):
+    """The new signals follow the same rules as the others: sent after commit, once."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        ScheduleService.get_or_create_default_for_user(self.host)
+        self.received = []
+
+    def _listen(self, signal):
+        def receiver(sender, booking, **kwargs):
+            self.received.append((signal, booking.status, kwargs))
+
+        signal.connect(receiver, weak=False)
+        self.addCleanup(signal.disconnect, receiver)
+
+    def _booking(self):
+        return Event.objects.create(
+            user=self.host,
+            title="Intro call",
+            type=EventTypes.PUBLIC.value,
+            start_date=date(2030, 1, 8),
+            start_time=time(10, 0),
+            end_date=date(2030, 1, 8),
+            end_time=time(10, 30),
+            timezone="UTC",
+            attendees="guest@example.com",
+            status="confirmed",
+        )
+
+    def test_cancelling_sends_booking_cancelled_with_who_and_what_it_was(self, mock_delay):
+        self._listen(booking_cancelled)
+        booking = self._booking()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            BookingService.cancel_booking(booking, cancelled_by="guest")
+
+        [(signal, status, extra)] = self.received
+        self.assertEqual(status, "cancelled")
+        self.assertEqual(extra["cancelled_by"], "guest")
+        self.assertEqual(extra["previous_status"], "confirmed")
+
+    def test_rescheduling_sends_booking_rescheduled_after_commit(self, mock_delay):
+        self._listen(booking_rescheduled)
+        booking = self._booking()
+
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            BookingService.reschedule_booking(
+                booking,
+                {
+                    "start_date": date(2030, 1, 9),
+                    "start_time": time(14, 0),
+                    "end_date": date(2030, 1, 9),
+                    "end_time": time(14, 30),
+                    "user_timezone": "UTC",
+                },
+            )
+        self.assertEqual(self.received, [])
+        for callback in callbacks:
+            callback()
+
+        self.assertEqual(len(self.received), 1)
 
 
 @patch("dashboard.tasks.email_sender.delay")

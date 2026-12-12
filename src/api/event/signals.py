@@ -12,3 +12,11 @@ booking_accepted = django.dispatch.Signal()
 
 # The host declined a pending booking.
 booking_declined = django.dispatch.Signal()
+
+# A booking was called off. Extra kwargs: cancelled_by ("host" or "guest") and
+# previous_status (the status it had, so receivers know whether an invite was ever sent).
+booking_cancelled = django.dispatch.Signal()
+
+# A guest or host moved a one-off booking to a new time. The booking already holds the
+# new time; if the host requires approval its status is back to pending.
+booking_rescheduled = django.dispatch.Signal()

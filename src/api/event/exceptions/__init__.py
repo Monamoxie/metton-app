@@ -4,6 +4,10 @@ from .override_already_exists_error import OverrideAlreadyExistsError
 from .override_not_found_error import OverrideNotFoundError
 from .booking_conflict_error import BookingConflictError
 from .booking_not_pending_error import BookingNotPendingError
+from .booking_not_active_error import BookingNotActiveError
+from .booking_in_past_error import BookingInPastError
+from .booking_not_reschedulable_error import BookingNotReschedulableError
+from .invalid_booking_link_error import InvalidBookingLinkError
 
 __all__ = [
     "ScheduleNotFoundError",
@@ -12,4 +16,8 @@ __all__ = [
     "OverrideNotFoundError",
     "BookingConflictError",
     "BookingNotPendingError",
+    "BookingNotActiveError",
+    "BookingInPastError",
+    "BookingNotReschedulableError",
+    "InvalidBookingLinkError",
 ]

@@ -14,3 +14,7 @@ from .public_profile_view import PublicProfileView
 from .create_booking_view import CreateBookingView
 from .calendar_view import CalendarView
 from .booking_decision_view import BookingDecisionView
+from .booking_cancel_view import BookingCancelView
+from .managed_booking_view import ManagedBookingView
+from .managed_booking_cancel_view import ManagedBookingCancelView
+from .managed_booking_reschedule_view import ManagedBookingRescheduleView

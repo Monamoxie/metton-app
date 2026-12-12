@@ -30,11 +30,14 @@ class EventTypes(Enum):
 
 
 class BookingStatus(Enum):
-    """Only CONFIRMED bookings block a slot; PENDING ones wait for the host's decision."""
+    """Only CONFIRMED bookings block a slot; PENDING ones wait for the host's decision.
+    DECLINED is the host saying no to a request; CANCELLED is a booking that was
+    accepted (or pending) and later called off by either side."""
 
     PENDING = "pending"
     CONFIRMED = "confirmed"
     DECLINED = "declined"
+    CANCELLED = "cancelled"
 
     @classmethod
     def options(cls):
