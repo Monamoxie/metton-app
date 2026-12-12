@@ -17,6 +17,7 @@ vi.mock("@/services/event-service", async (importOriginal) => {
     getCalendar: vi.fn(),
     acceptBooking: vi.fn(),
     declineBooking: vi.fn(),
+    cancelBooking: vi.fn(),
   };
 });
 
@@ -232,6 +233,58 @@ describe("booking requests", () => {
     ).toBeInTheDocument();
     // The request is still there to decide on
     expect(screen.getAllByTestId("booking-request")).toHaveLength(1);
+  });
+});
+
+describe("EventCard cancelling", () => {
+  beforeEach(() => {
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.cancelBooking).mockReset();
+  });
+
+  const clickConfirmedBooking = async () => {
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [booking], unavailable: [], working_hours: [] })
+    );
+    render(<EventCard />);
+    const [chip] = await screen.findAllByText("Intro call");
+    await userEvent.click(chip);
+  };
+
+  it("opens a booking's details with a cancel button when it is clicked", async () => {
+    await clickConfirmedBooking();
+
+    expect(await screen.findByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
+    expect(screen.getByText("guest@example.com")).toBeInTheDocument();
+  });
+
+  it("cancels only after the host confirms, then reloads the calendar", async () => {
+    vi.mocked(EventService.cancelBooking).mockResolvedValue(okResponse({ booking: {} }));
+    await clickConfirmedBooking();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel booking" }));
+    expect(EventService.cancelBooking).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, cancel it" }));
+
+    expect(EventService.cancelBooking).toHaveBeenCalledWith("b1");
+    await waitFor(() => expect(EventService.getCalendar).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the server's reason when the cancel is refused", async () => {
+    vi.mocked(EventService.cancelBooking).mockResolvedValue({
+      code: 409,
+      message: "This booking has already been cancelled or declined.",
+      errors: null,
+      data: null,
+    } as any);
+    await clickConfirmedBooking();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel booking" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, cancel it" }));
+
+    expect(
+      await screen.findByText("This booking has already been cancelled or declined.")
+    ).toBeInTheDocument();
   });
 });
 

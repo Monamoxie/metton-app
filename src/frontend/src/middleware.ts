@@ -17,7 +17,11 @@ const PROTECTED_PATTERNS = [
 // The public booking page needs the same thing: a host viewing/testing their
 // own link, or any other signed-in Metton user booking with someone else,
 // must not get bounced to /workspace just for having a session.
-const NEUTRAL_PATTERNS = ["^/invitations(/.*)?$", "^/meet(/.*)?$"];
+const NEUTRAL_PATTERNS = [
+  "^/invitations(/.*)?$",
+  "^/meet(/.*)?$",
+  "^/manage(/.*)?$",
+];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

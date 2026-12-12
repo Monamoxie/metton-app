@@ -1,7 +1,7 @@
 "use client";
 import React, { useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
-import { Alert, Box, Popover } from "@mui/material";
+import { Alert, Box, Button, Popover, Typography } from "@mui/material";
 import dayjs from "dayjs";
 import { DatesSetArg, EventInput } from "@fullcalendar/core";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -12,7 +12,7 @@ import * as EventService from "@/services/event-service";
 import CalendarSlotMenu from "../CalendarSlotMenu";
 import EventManager from "./EventManager";
 import { CalendarBooking, CalendarData, SelectedSlot } from "@/types/event";
-import BookingRequestCard from "./BookingRequestCard";
+import BookingRequestCard, { describeBookingTime } from "./BookingRequestCard";
 import BookingRequestsPanel, { uniquePendingBookings } from "./BookingRequestsPanel";
 
 // FullCalendar's range end is exclusive; the API takes inclusive local dates
@@ -83,6 +83,12 @@ export default function EventCard() {
     anchor: HTMLElement;
     bookingId: string;
   } | null>(null);
+  // A confirmed booking the host clicked: shows its details and lets them cancel it
+  const [bookingChip, setBookingChip] = useState<{
+    anchor: HTMLElement;
+    bookingId: string;
+  } | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   // Ignores responses for a range the user has already navigated away from
   const latestRangeKey = useRef("");
   const currentRange = useRef<{ start: string; end: string } | null>(null);
@@ -129,6 +135,32 @@ export default function EventCard() {
   const popoverBooking = pendingChip
     ? pendingRequests.find((b) => b.booking_id === pendingChip.bookingId)
     : undefined;
+
+  const chipBooking = bookingChip
+    ? bookings.find((b) => b.booking_id === bookingChip.bookingId)
+    : undefined;
+
+  const closeBookingChip = () => {
+    setBookingChip(null);
+    setConfirmingCancel(false);
+  };
+
+  const cancelChipBooking = async () => {
+    if (!chipBooking) return;
+    setBusyBookingId(chipBooking.booking_id);
+    setDecisionError(null);
+    try {
+      const response = await EventService.cancelBooking(chipBooking.booking_id);
+      if (response.code !== 200) {
+        setDecisionError(response.message || "Unable to cancel this booking.");
+      }
+      closeBookingChip();
+      // Reload either way: a failed cancel usually means the booking changed under us
+      if (currentRange.current) await loadRange(currentRange.current);
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
 
   const decide = async (
     booking: CalendarBooking,
@@ -198,6 +230,14 @@ export default function EventCard() {
 
     if (info.event.extendedProps.status === "pending") {
       setPendingChip({
+        anchor: info.jsEvent.target,
+        bookingId: info.event.extendedProps.bookingId,
+      });
+      return;
+    }
+
+    if (info.event.extendedProps.bookingId) {
+      setBookingChip({
         anchor: info.jsEvent.target,
         bookingId: info.event.extendedProps.bookingId,
       });
@@ -295,6 +335,68 @@ export default function EventCard() {
               onAccept={(booking) => decide(booking, "accept")}
               onDecline={(booking) => decide(booking, "decline")}
             />
+          </Box>
+        )}
+      </Popover>
+
+      <Popover
+        open={Boolean(chipBooking)}
+        anchorEl={bookingChip?.anchor}
+        onClose={closeBookingChip}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      >
+        {chipBooking && (
+          <Box sx={{ width: 300, p: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+              {chipBooking.title || chipBooking.attendees[0] || "Booking"}
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {describeBookingTime(chipBooking)}
+            </Typography>
+            {chipBooking.attendees.length > 0 && (
+              <Typography variant="body2" sx={{ mt: 0.5 }}>
+                {chipBooking.attendees.join(", ")}
+              </Typography>
+            )}
+            {chipBooking.note && (
+              <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
+                {chipBooking.note}
+              </Typography>
+            )}
+
+            {confirmingCancel ? (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  {chipBooking.is_recurring
+                    ? "Cancel every date in this repeating booking? The guest will be emailed."
+                    : "Cancel this booking? The guest will be emailed."}
+                </Typography>
+                <Box sx={{ display: "flex", gap: 1 }}>
+                  <Button
+                    size="small"
+                    color="error"
+                    variant="contained"
+                    disabled={busyBookingId === chipBooking.booking_id}
+                    onClick={cancelChipBooking}
+                  >
+                    Yes, cancel it
+                  </Button>
+                  <Button size="small" onClick={() => setConfirmingCancel(false)}>
+                    Keep it
+                  </Button>
+                </Box>
+              </Box>
+            ) : (
+              <Button
+                size="small"
+                color="error"
+                variant="outlined"
+                sx={{ mt: 2 }}
+                onClick={() => setConfirmingCancel(true)}
+              >
+                Cancel booking
+              </Button>
+            )}
           </Box>
         )}
       </Popover>

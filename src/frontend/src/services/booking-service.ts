@@ -1,7 +1,7 @@
 import axiosClient from "@/utils/axios-client";
 import { ApiResponse } from "@/types/api";
 import * as Utils from "@/utils/utils";
-import { CreateBookingInput } from "@/types/booking";
+import { CreateBookingInput, RescheduleBookingInput } from "@/types/booking";
 
 // -- Public: a host's booking-page profile --
 export const getPublicProfile = async (publicId: string): Promise<ApiResponse> => {
@@ -56,3 +56,36 @@ export const createBooking = async (
     return Utils.ApiExceptionHandler(error.message);
   }
 };
+
+// -- Public: a guest's own booking, through the signed link in their email --
+const manageRequest = async (
+  method: "get" | "post",
+  path: string,
+  payload?: unknown
+): Promise<ApiResponse> => {
+  try {
+    const response =
+      method === "get"
+        ? await axiosClient.get(path, { headers: Utils.getDefaultApiHeader() })
+        : await axiosClient.post(path, payload ?? {}, {
+            headers: Utils.getDefaultApiHeader(),
+          });
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
+
+export const getManagedBooking = (token: string) =>
+  manageRequest("get", `/event/manage/${token}/`);
+
+export const cancelManagedBooking = (token: string) =>
+  manageRequest("post", `/event/manage/${token}/cancel/`);
+
+export const rescheduleManagedBooking = (
+  token: string,
+  payload: RescheduleBookingInput
+) => manageRequest("post", `/event/manage/${token}/reschedule/`, payload);

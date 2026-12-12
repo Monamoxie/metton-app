@@ -106,10 +106,10 @@ export const isDateClosedOrBlocked = (
   return false;
 }
 
-// -- Host's decision on a pending booking --
+// -- Host's decision on a pending booking, or their cancelling of any booking --
 const decideBooking = async (
   bookingId: string,
-  action: "accept" | "decline"
+  action: "accept" | "decline" | "cancel"
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.post(
@@ -131,3 +131,6 @@ export const acceptBooking = (bookingId: string) =>
 
 export const declineBooking = (bookingId: string) =>
   decideBooking(bookingId, "decline");
+
+export const cancelBooking = (bookingId: string) =>
+  decideBooking(bookingId, "cancel");
