@@ -16,4 +16,6 @@ class CalendarBookingSerializer(serializers.Serializer):
     note = serializers.CharField(allow_blank=True)
     timezone = serializers.CharField()
     is_recurring = serializers.BooleanField()
+    repeat_days = serializers.ListField(child=serializers.IntegerField())  # Sun=0
+    repeat_until = serializers.DateField(allow_null=True)
     status = serializers.ChoiceField(choices=BookingStatus.options())

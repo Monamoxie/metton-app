@@ -5,7 +5,7 @@ import interactionPlugin from "@fullcalendar/interaction";
 import { UseMediaQueryOptions } from "@mui/system/useMediaQuery";
 import { DateInput, EventInput } from "@fullcalendar/core";
 import { DateSelectArg, DatesSetArg } from "@fullcalendar/core";
-import { Chip, Tooltip, Box } from "@mui/material";
+import { Tooltip, Box } from "@mui/material";
 import { EVENT_CALENDAR } from "@/styles/modules/event.css";
 
 interface EventCalendarProps {
@@ -18,7 +18,6 @@ interface EventCalendarProps {
   isSlotClosed: (slot: any) => boolean;
   handleEventClick?: (info: any) => void;
   handleDatesSet?: (range: DatesSetArg) => void;
-  onEventMount?: (id: string, el: HTMLElement | null) => void;
 }
 
 export default function EventCalendar(props: EventCalendarProps) {
@@ -33,7 +32,6 @@ export default function EventCalendar(props: EventCalendarProps) {
     isSlotClosed,
     handleEventClick,
     handleDatesSet,
-    onEventMount,
   } = props;
 
   const filteredEvents = events.filter((event) => {
@@ -49,35 +47,67 @@ export default function EventCalendar(props: EventCalendarProps) {
       return <Box className="event-closed-slots">{eventInfo.event.title}</Box>;
     }
 
-    // A booking still waiting for the host's decision: dashed outline instead of a fill
-    if (eventInfo.event.extendedProps.status === "pending") {
-      return (
-        <Tooltip title={`${eventInfo.event.title} (awaiting your approval)`}>
-          <Chip
-            label={eventInfo.event.title}
-            size="small"
-            variant="outlined"
-            sx={{
-              fontWeight: "bold",
-              bgcolor: "background.paper",
-              color: "text.primary",
-              border: "1px dashed",
-              borderColor: "text.secondary",
-            }}
-          />
-        </Tooltip>
-      );
-    }
+    const { status, attendees = [], isRecurring } = eventInfo.event.extendedProps;
+    const isPending = status === "pending";
+    const compact = eventInfo.view.type === "dayGridMonth";
+    const guest = attendees[0];
+    const showGuest = guest && guest !== eventInfo.event.title;
+    const details = [
+      eventInfo.timeText,
+      eventInfo.event.title,
+      showGuest ? guest : null,
+      isPending ? "awaiting your approval" : null,
+      isRecurring ? "repeating" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
-    // Normal event
+    // Confirmed: solid golden brand fill. Pending: dashed outline, no fill. Repeating:
+    // a dark left edge and a ↻ so a series reads differently from a one-off.
     return (
-      <Tooltip title={eventInfo.event.title}>
-        <Chip
-          label={eventInfo.event.title}
-          color="primary"
-          size="small"
-          sx={{ fontWeight: "bold", bgcolor: "#333", color: "#fff" }}
-        />
+      <Tooltip title={details}>
+        <Box
+          data-testid="calendar-booking"
+          data-status={status}
+          sx={{
+            width: "100%",
+            height: "100%",
+            overflow: "hidden",
+            px: 0.75,
+            py: compact ? 0 : 0.25,
+            borderRadius: "6px",
+            fontSize: "0.75rem",
+            lineHeight: 1.3,
+            cursor: "pointer",
+            ...(isPending
+              ? {
+                  bgcolor: "var(--neutral-50)",
+                  color: "var(--neutral-700)",
+                  border: "1px dashed var(--neutral-500)",
+                }
+              : {
+                  bgcolor: "var(--brand-500)",
+                  color: "var(--neutral-950)",
+                  border: "1px solid var(--brand-600)",
+                }),
+            ...(isRecurring && {
+              borderLeft: "4px solid var(--neutral-800)",
+            }),
+          }}
+        >
+          <Box component="span" sx={{ fontWeight: 700 }}>
+            {isRecurring ? "↻ " : ""}
+            {eventInfo.timeText}
+          </Box>{" "}
+          <Box component="span" sx={{ fontWeight: 600 }}>
+            {eventInfo.event.title}
+          </Box>
+          {!compact && showGuest && (
+            <Box sx={{ opacity: 0.8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {guest}
+            </Box>
+          )}
+        </Box>
       </Tooltip>
     );
   };
@@ -92,7 +122,8 @@ export default function EventCalendar(props: EventCalendarProps) {
         selectMirror
         events={filteredEvents}
         select={handleDateSelect}
-        eventColor={"#008000"} // todo
+        eventColor="transparent"
+        eventDisplay="block"
         eventContent={renderEventContent}
         validRange={{
           start: showPast
@@ -109,8 +140,6 @@ export default function EventCalendar(props: EventCalendarProps) {
         selectOverlap={(event) => true} // todo: configurable
         eventClick={handleEventClick}
         datesSet={handleDatesSet}
-        eventDidMount={(info) => onEventMount?.(info.event.id, info.el)}
-        eventWillUnmount={(info) => onEventMount?.(info.event.id, null)}
       />
     </Box>
   );

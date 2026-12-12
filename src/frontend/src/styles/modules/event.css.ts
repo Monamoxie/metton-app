@@ -4,6 +4,8 @@ export const EVENT_CALENDAR = {
   "& .fc-working-hours": {
     background: "rgba(46, 125, 50, 0.10)",
   },
+  // The booking content draws its own fill, so FullCalendar's event box stays clear
+  "& .fc-event": { background: "transparent", border: "none", boxShadow: "none" },
   "& .event-closed-slots": {
     color: "#fff",
     background: "#f44336",

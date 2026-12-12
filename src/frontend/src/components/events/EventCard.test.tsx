@@ -9,6 +9,7 @@ import EventCard, {
 } from "./EventCard";
 import * as EventService from "@/services/event-service";
 import { CalendarBooking } from "@/types/event";
+import { describeRepeat } from "./bookingDisplay";
 
 vi.mock("@/services/event-service", async (importOriginal) => {
   const actual = await importOriginal<typeof EventService>();
@@ -267,8 +268,9 @@ describe("EventCard cancelling", () => {
   it("opens a booking's details with a cancel button when it is clicked", async () => {
     await clickConfirmedBooking();
 
-    expect(await screen.findByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
-    expect(screen.getByText("guest@example.com")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
+    expect(within(dialog).getByText("guest@example.com")).toBeInTheDocument();
   });
 
   it("cancels only after the host confirms, then reloads the calendar", async () => {
@@ -380,5 +382,94 @@ describe("EventCard upcoming bookings", () => {
     const [start, end] = vi.mocked(EventService.getCalendar).mock.calls.at(-1)!;
     const day = dayjs(nextWeek.start).format("YYYY-MM-DD");
     expect(start <= day && day <= end).toBe(true);
+  });
+});
+
+describe("booking details dialog", () => {
+  beforeEach(() => {
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(okResponse({ bookings: [] }));
+    vi.mocked(EventService.acceptBooking).mockReset();
+    vi.mocked(EventService.declineBooking).mockReset();
+  });
+
+  const openFirstChip = async (bookings: CalendarBooking[]) => {
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings, unavailable: [], working_hours: [] })
+    );
+    render(<EventCard />);
+    const [chip] = await screen.findAllByTestId("calendar-booking");
+    await userEvent.click(chip);
+    return screen.findByRole("dialog");
+  };
+
+  it("shows a confirmed booking's details, with the guest's time and note", async () => {
+    const dialog = await openFirstChip([
+      { ...booking, timezone: "Asia/Tokyo", note: "Bring the budget" },
+    ]);
+
+    expect(within(dialog).getByText("Intro call")).toBeInTheDocument();
+    expect(within(dialog).getByText("Confirmed")).toBeInTheDocument();
+    expect(within(dialog).getByText("guest@example.com")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Bring the budget/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Asia\/Tokyo/)).toBeInTheDocument();
+    expect(within(dialog).queryByText("Repeats")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Accept" })).toBeNull();
+  });
+
+  it("offers accept and decline for a pending booking, and closes after deciding", async () => {
+    vi.mocked(EventService.acceptBooking).mockResolvedValue(okResponse({ booking: {} }));
+    const dialog = await openFirstChip([pendingBooking]);
+
+    expect(within(dialog).getByText("Pending approval")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Cancel booking" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Accept" }));
+
+    expect(EventService.acceptBooking).toHaveBeenCalledWith("p1");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("describes the repeat rule for a repeating booking", async () => {
+    const dialog = await openFirstChip([
+      { ...booking, is_recurring: true, repeat_days: [1, 3], repeat_until: "2031-03-31" },
+    ]);
+
+    expect(within(dialog).getByText("Every Mon and Wed until 31 Mar 2031")).toBeInTheDocument();
+  });
+
+  it("closes with the close button", async () => {
+    const dialog = await openFirstChip([booking]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("marks each chip with its status", async () => {
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [booking, pendingBooking], unavailable: [], working_hours: [] })
+    );
+    render(<EventCard />);
+
+    const chips = await screen.findAllByTestId("calendar-booking");
+    expect(chips.map((chip) => chip.getAttribute("data-status")).sort()).toEqual([
+      "confirmed",
+      "pending",
+    ]);
+  });
+});
+
+describe("describeRepeat", () => {
+  it("is null for a one-off booking", () => {
+    expect(describeRepeat(booking)).toBeNull();
+  });
+
+  it("names one day, several days and no end date", () => {
+    const repeating = { ...booking, is_recurring: true };
+    expect(describeRepeat({ ...repeating, repeat_days: [2], repeat_until: "2031-03-31" })).toBe(
+      "Every Tue until 31 Mar 2031"
+    );
+    expect(describeRepeat({ ...repeating, repeat_days: [1, 3, 5] })).toBe("Every Mon, Wed and Fri");
   });
 });

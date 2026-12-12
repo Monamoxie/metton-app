@@ -7,7 +7,7 @@ export interface SelectedSlot {
 }
 
 // One occurrence of a booking; repeating bookings share booking_id
-export type BookingStatus = "pending" | "confirmed" | "declined";
+export type BookingStatus = "pending" | "confirmed" | "declined" | "cancelled";
 
 export interface CalendarBooking {
   id: string;
@@ -19,6 +19,8 @@ export interface CalendarBooking {
   note: string;
   timezone: string;
   is_recurring: boolean;
+  repeat_days?: number[]; // weekdays, Sun = 0
+  repeat_until?: string | null; // "YYYY-MM-DD"
   status: BookingStatus;
 }
 

@@ -1324,6 +1324,23 @@ class UpcomingBookingsViewTests(APITestCase):
             bookings[0]["start"][:10], (self.today + timedelta(days=2)).isoformat()
         )
 
+    def test_repeating_booking_says_which_days_and_until_when(self):
+        until = self.today + timedelta(days=60)
+        self._booking(2, frequency="1,3", end_recur=until)
+
+        [booking] = self.client.get(self.url).json()["data"]["bookings"]
+
+        self.assertEqual(booking["repeat_days"], [1, 3])
+        self.assertEqual(booking["repeat_until"], until.isoformat())
+
+    def test_one_off_booking_has_no_repeat_details(self):
+        self._booking(2)
+
+        [booking] = self.client.get(self.url).json()["data"]["bookings"]
+
+        self.assertEqual(booking["repeat_days"], [])
+        self.assertIsNone(booking["repeat_until"])
+
     def test_repeating_booking_skips_occurrences_already_over(self):
         # Started 10 days ago, repeats weekly: the next date is within the coming week
         self._booking(-10, frequency="1", end_recur=self.today + timedelta(days=30))

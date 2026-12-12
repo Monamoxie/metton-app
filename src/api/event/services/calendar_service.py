@@ -30,7 +30,8 @@ class CalendarService:
         for booking in AvailabilityService.public_bookings_in_range(
             user, range_start, range_end, include_pending=True
         ):
-            is_recurring = bool(BookingInviteService.recurring_days(booking))
+            repeat_days = BookingInviteService.recurring_days(booking)
+            is_recurring = bool(repeat_days)
             for occurrence in BookingOccurrenceService.occurrences_in_utc(
                 booking.start_date,
                 booking.start_time,
@@ -53,6 +54,8 @@ class CalendarService:
                         "note": booking.note,
                         "timezone": booking.timezone,
                         "is_recurring": is_recurring,
+                        "repeat_days": repeat_days,
+                        "repeat_until": booking.end_recur if is_recurring else None,
                         "status": booking.status,
                     }
                 )
