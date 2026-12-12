@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth import get_user_model
 from event.enums import BookingStatus, EventTypes
 from core import settings
+from event.timezones import local_to_utc
 
 
 class Event(models.Model):
@@ -32,8 +33,26 @@ class Event(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     end_recur = models.DateField("end_recur", blank=True, null=True)
 
+    # The same start and end as UTC instants, kept in step with the local fields above on
+    # every save. Repeating bookings still expand from the local fields (so "every Monday
+    # 10:00" survives daylight saving); these give the database real moments to filter and
+    # sort on. For a repeating booking they describe its first stated date.
+    start_at = models.DateTimeField(editable=False)
+    end_at = models.DateTimeField(editable=False)
+
     class Meta:
         db_table = "dashboard_event"
+        indexes = [models.Index(fields=["user", "start_at"], name="event_user_start_at_idx")]
+
+    def save(self, *args, **kwargs):
+        self.start_at = local_to_utc(self.start_date, self.start_time, self.timezone)
+        self.end_at = local_to_utc(
+            self.end_date or self.start_date, self.end_time or self.start_time, self.timezone
+        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = {*update_fields, "start_at", "end_at"}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.user.name} - {self.title} - {str(self.start_date)} : {str(self.start_time)} - {str(self.end_date)} : {str(self.end_time)} "

@@ -1,7 +1,7 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, time, timedelta
 from typing import List, Optional
 
-import pytz
+from event.timezones import local_to_utc
 
 
 class BookingOccurrenceService:
@@ -85,17 +85,12 @@ class BookingOccurrenceService:
     ) -> List[dict]:
         """[{"start", "end"}] in UTC for each occurrence. Multi-day bookings keep their
         length on every occurrence."""
-        tz = pytz.timezone(timezone_name)
         length = end_date - start_date
 
         return [
             {
-                "start": tz.localize(datetime.combine(occurrence, start_time)).astimezone(
-                    pytz.UTC
-                ),
-                "end": tz.localize(
-                    datetime.combine(occurrence + length, end_time)
-                ).astimezone(pytz.UTC),
+                "start": local_to_utc(occurrence, start_time, timezone_name),
+                "end": local_to_utc(occurrence + length, end_time, timezone_name),
             }
             for occurrence in cls.occurrence_dates(
                 start_date, frequency, end_recur, range_start, range_end

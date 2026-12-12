@@ -1269,6 +1269,95 @@ class CalendarEventDataTests(TestCase):
         self.assertEqual(data["endRecur"], date(2030, 1, 29))
 
 
+class EventUtcInstantsTests(TestCase):
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+
+    def _event(self, **overrides):
+        fields = {
+            "user": self.host,
+            "title": "Call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": date(2030, 7, 1),
+            "start_time": time(10, 0),
+            "end_date": date(2030, 7, 1),
+            "end_time": time(10, 30),
+            "timezone": "Europe/London",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def test_saves_the_utc_instants_for_the_local_time(self):
+        event = self._event()
+
+        # London is on summer time (UTC+1) on 1 July
+        self.assertEqual(event.start_at, datetime(2030, 7, 1, 9, 0, tzinfo=dt_timezone.utc))
+        self.assertEqual(event.end_at, datetime(2030, 7, 1, 9, 30, tzinfo=dt_timezone.utc))
+
+    def test_uses_the_offset_in_force_on_that_date(self):
+        winter = self._event(start_date=date(2030, 1, 7), end_date=date(2030, 1, 7))
+
+        self.assertEqual(winter.start_at, datetime(2030, 1, 7, 10, 0, tzinfo=dt_timezone.utc))
+
+    def test_a_rescheduled_booking_gets_new_instants(self):
+        event = self._event()
+        event.start_date = event.end_date = date(2030, 7, 2)
+        event.start_time = time(15, 0)
+        event.end_time = time(15, 30)
+        event.timezone = "Asia/Tokyo"
+        event.save()
+
+        event.refresh_from_db()
+        self.assertEqual(event.start_at, datetime(2030, 7, 2, 6, 0, tzinfo=dt_timezone.utc))
+
+    def test_saving_only_some_fields_still_keeps_the_instants_in_step(self):
+        event = self._event()
+        event.start_time = time(11, 0)
+        event.save(update_fields=["start_time"])
+
+        event.refresh_from_db()
+        self.assertEqual(event.start_at, datetime(2030, 7, 1, 10, 0, tzinfo=dt_timezone.utc))
+
+    def test_a_blank_or_unknown_timezone_is_read_as_utc(self):
+        self.assertEqual(self._event(timezone="").start_at.hour, 10)
+        self.assertEqual(self._event(timezone="Mars/Olympus").start_at.hour, 10)
+
+    def test_range_lookup_finds_a_booking_whose_local_date_differs_from_utc(self):
+        # 00:30 on 8 July in Tokyo is 15:30 UTC on 7 July: its local date is the 8th
+        self._event(
+            start_date=date(2030, 7, 8),
+            end_date=date(2030, 7, 8),
+            start_time=time(0, 30),
+            end_time=time(1, 0),
+            timezone="Asia/Tokyo",
+        )
+
+        found = AvailabilityService.public_bookings_in_range(
+            self.host, date(2030, 7, 8), date(2030, 7, 8)
+        )
+
+        self.assertEqual(found.count(), 1)
+
+    def test_range_lookup_leaves_out_bookings_well_outside_the_range(self):
+        self._event(start_date=date(2030, 7, 20), end_date=date(2030, 7, 20))
+
+        found = AvailabilityService.public_bookings_in_range(
+            self.host, date(2030, 7, 8), date(2030, 7, 10)
+        )
+
+        self.assertEqual(found.count(), 0)
+
+    def test_backfill_migration_fills_existing_rows(self):
+        event = self._event()
+        Event.objects.filter(pk=event.pk).update(start_at=datetime(2000, 1, 1, tzinfo=dt_timezone.utc))
+        migration = importlib.import_module("event.migrations.0005_event_start_at_end_at")
+
+        migration.backfill_utc_instants(real_apps, None)
+
+        event.refresh_from_db()
+        self.assertEqual(event.start_at, datetime(2030, 7, 1, 9, 0, tzinfo=dt_timezone.utc))
+
+
 class UpcomingBookingsViewTests(APITestCase):
     url = "/api/v1/event/calendar/upcoming/"
 

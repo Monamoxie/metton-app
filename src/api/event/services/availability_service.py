@@ -1,5 +1,5 @@
 from datetime import date as date_cls
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import List, Optional
 
 import pytz
@@ -152,8 +152,14 @@ class AvailabilityService:
         if include_pending:
             statuses.append(BookingStatus.PENDING.value)
 
+        # start_at is a UTC instant while the range is local dates, which sit up to 14h either
+        # side of UTC: widen by a day each side so nothing is missed. Callers expand the
+        # result by exact local date, which trims the extras.
+        window_start = datetime.combine(start_date - timedelta(days=1), time.min, tzinfo=pytz.UTC)
+        window_end = datetime.combine(end_date + timedelta(days=2), time.min, tzinfo=pytz.UTC)
+
         return Event.objects.filter(
-            Q(start_date__range=(start_date, end_date))
+            Q(start_at__gte=window_start, start_at__lt=window_end)
             | (
                 Q(start_date__lte=end_date, end_recur__gte=start_date)
                 & ~Q(frequency="")
