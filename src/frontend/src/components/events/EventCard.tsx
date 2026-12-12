@@ -13,6 +13,7 @@ import CalendarSlotMenu from "../CalendarSlotMenu";
 import EventManager from "./EventManager";
 import { CalendarBooking, CalendarData, SelectedSlot } from "@/types/event";
 import BookingRequestCard, { describeBookingTime } from "./BookingRequestCard";
+import UpcomingBookingsPanel from "./UpcomingBookingsPanel";
 import BookingRequestsPanel, { uniquePendingBookings } from "./BookingRequestsPanel";
 
 // FullCalendar's range end is exclusive; the API takes inclusive local dates
@@ -89,6 +90,11 @@ export default function EventCard() {
     bookingId: string;
   } | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [upcoming, setUpcoming] = useState<CalendarBooking[]>([]);
+  const [upcomingLoaded, setUpcomingLoaded] = useState(false);
+  // Rendered chips by occurrence id, so a list click can open the one it jumped to
+  const chipElements = useRef(new Map<string, HTMLElement>());
+  const focusBooking = useRef<CalendarBooking | null>(null);
   // Ignores responses for a range the user has already navigated away from
   const latestRangeKey = useRef("");
   const currentRange = useRef<{ start: string; end: string } | null>(null);
@@ -101,6 +107,8 @@ export default function EventCard() {
     if (current && current.start === params.start && current.end === params.end) {
       return;
     }
+    // The first range load doubles as the page load: fetch the upcoming list with it
+    if (!current) loadUpcoming();
     loadRange(params);
   };
 
@@ -131,6 +139,44 @@ export default function EventCard() {
     );
   };
 
+  const loadUpcoming = async () => {
+    const response = await EventService.getUpcomingBookings();
+    if (response.code === 200) {
+      setUpcoming((response.data as { bookings: CalendarBooking[] }).bookings);
+    }
+    setUpcomingLoaded(true);
+  };
+
+  const openChip = (booking: CalendarBooking, el: HTMLElement) => {
+    const chip = { anchor: el, bookingId: booking.booking_id };
+    if (booking.status === "pending") setPendingChip(chip);
+    else setBookingChip(chip);
+  };
+
+  const handleEventMount = (id: string, el: HTMLElement | null) => {
+    if (!el) {
+      chipElements.current.delete(id);
+      return;
+    }
+    chipElements.current.set(id, el);
+    if (focusBooking.current?.id === id) {
+      openChip(focusBooking.current, el);
+      focusBooking.current = null;
+    }
+  };
+
+  // Jump the calendar to a booking and open it. If its week is already showing the chip
+  // exists; otherwise it opens once the new week has loaded and mounted it.
+  const showBooking = (booking: CalendarBooking) => {
+    calendarRef.current?.getApi().gotoDate(booking.start);
+    const el = chipElements.current.get(booking.id);
+    if (el?.isConnected) {
+      openChip(booking, el);
+    } else {
+      focusBooking.current = booking;
+    }
+  };
+
   const pendingRequests = uniquePendingBookings(bookings);
   const popoverBooking = pendingChip
     ? pendingRequests.find((b) => b.booking_id === pendingChip.bookingId)
@@ -157,6 +203,7 @@ export default function EventCard() {
       closeBookingChip();
       // Reload either way: a failed cancel usually means the booking changed under us
       if (currentRange.current) await loadRange(currentRange.current);
+      await loadUpcoming();
     } finally {
       setBusyBookingId(null);
     }
@@ -182,6 +229,7 @@ export default function EventCard() {
       setPendingChip(null);
       // Reload either way: a failed decision usually means the booking changed under us
       if (currentRange.current) await loadRange(currentRange.current);
+      await loadUpcoming();
     } finally {
       setBusyBookingId(null);
     }
@@ -284,6 +332,7 @@ export default function EventCard() {
         setShowPast={setShowPast}
         showFuture={showFuture}
         setShowFuture={setShowFuture}
+        onNextBooking={upcoming.length ? () => showBooking(upcoming[0]) : undefined}
       />
 
       {loadError && (
@@ -308,17 +357,25 @@ export default function EventCard() {
           handleDateSelect={handleDateSelect}
           handleEventClick={handleEventClick}
           handleDatesSet={handleDatesSet}
+          onEventMount={handleEventMount}
           isSlotClosed={(slot) => EventService.isSlotClosed(slot, closedSlots)}
         />
 
-        <BookingRequestsPanel
-          requests={pendingRequests}
-          busyBookingId={busyBookingId}
-          highlightedBookingId={pendingChip?.bookingId ?? null}
-          error={decisionError}
-          onAccept={(booking) => decide(booking, "accept")}
-          onDecline={(booking) => decide(booking, "decline")}
-        />
+        <Box sx={{ display: "grid", gap: 2, alignSelf: "start" }}>
+          <BookingRequestsPanel
+            requests={pendingRequests}
+            busyBookingId={busyBookingId}
+            highlightedBookingId={pendingChip?.bookingId ?? null}
+            error={decisionError}
+            onAccept={(booking) => decide(booking, "accept")}
+            onDecline={(booking) => decide(booking, "decline")}
+          />
+          <UpcomingBookingsPanel
+            bookings={upcoming}
+            loaded={upcomingLoaded}
+            onSelect={showBooking}
+          />
+        </Box>
       </Box>
 
       <Popover

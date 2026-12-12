@@ -134,3 +134,19 @@ export const declineBooking = (bookingId: string) =>
 
 export const cancelBooking = (bookingId: string) =>
   decideBooking(bookingId, "cancel");
+
+// -- The host's next bookings, one per booking, soonest first --
+export const getUpcomingBookings = async (limit = 10): Promise<ApiResponse> => {
+  try {
+    const response = await axiosClient.get("/event/calendar/upcoming/", {
+      params: { limit },
+      headers: Utils.getAuthApiHeader(),
+    });
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};

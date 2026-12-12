@@ -15,6 +15,7 @@ vi.mock("@/services/event-service", async (importOriginal) => {
   return {
     ...actual,
     getCalendar: vi.fn(),
+    getUpcomingBookings: vi.fn(),
     acceptBooking: vi.fn(),
     declineBooking: vi.fn(),
     cancelBooking: vi.fn(),
@@ -99,6 +100,10 @@ describe("toWorkingHourEvents", () => {
 describe("EventCard", () => {
   beforeEach(() => {
     vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [] })
+    );
   });
 
   it("loads the visible range and shows the bookings", async () => {
@@ -157,6 +162,10 @@ describe("EventCard", () => {
 describe("booking requests", () => {
   beforeEach(() => {
     vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [] })
+    );
     vi.mocked(EventService.acceptBooking).mockReset();
     vi.mocked(EventService.declineBooking).mockReset();
   });
@@ -239,6 +248,10 @@ describe("booking requests", () => {
 describe("EventCard cancelling", () => {
   beforeEach(() => {
     vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [] })
+    );
     vi.mocked(EventService.cancelBooking).mockReset();
   });
 
@@ -293,5 +306,79 @@ describe("toCalendarEvents status", () => {
     const [event] = toCalendarEvents([pendingBooking]);
 
     expect(event.extendedProps).toMatchObject({ status: "pending", bookingId: "p1" });
+  });
+});
+
+describe("EventCard upcoming bookings", () => {
+  const nextWeek: CalendarBooking = {
+    ...booking,
+    id: "n1_20300115T1000",
+    booking_id: "n1",
+    title: "Next week's call",
+    start: dayjs().add(8, "day").toISOString(),
+    end: dayjs().add(8, "day").add(30, "minute").toISOString(),
+  };
+
+  beforeEach(() => {
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [], unavailable: [], working_hours: [] })
+    );
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+  });
+
+  it("lists a booking outside the visible week without changing the calendar range", async () => {
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [nextWeek, { ...pendingBooking, status: "pending" }] })
+    );
+
+    render(<EventCard />);
+
+    const rows = await screen.findAllByTestId("upcoming-booking");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Next week's call")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Pending")).toBeInTheDocument();
+    // The list has no accept/decline: those stay in the requests panel
+    expect(within(rows[1]).queryByRole("button", { name: /accept|decline/i })).toBeNull();
+  });
+
+  it("says so when nothing is booked", async () => {
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [] })
+    );
+
+    render(<EventCard />);
+
+    expect(await screen.findByText(/Nothing booked yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next booking" })).toBeNull();
+  });
+
+  it("offers a Next booking button once something is upcoming", async () => {
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [nextWeek] })
+    );
+
+    render(<EventCard />);
+
+    expect(await screen.findByRole("button", { name: "Next booking" })).toBeInTheDocument();
+  });
+
+  it("jumps the calendar to the booking's week when its row is clicked", async () => {
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [nextWeek] })
+    );
+
+    render(<EventCard />);
+    const initialCalls = vi.mocked(EventService.getCalendar).mock.calls.length;
+    await userEvent.click(await screen.findByTestId("upcoming-booking"));
+
+    await waitFor(() =>
+      expect(vi.mocked(EventService.getCalendar).mock.calls.length).toBeGreaterThan(
+        initialCalls
+      )
+    );
+    const [start, end] = vi.mocked(EventService.getCalendar).mock.calls.at(-1)!;
+    const day = dayjs(nextWeek.start).format("YYYY-MM-DD");
+    expect(start <= day && day <= end).toBe(true);
   });
 });

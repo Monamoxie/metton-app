@@ -18,6 +18,7 @@ interface EventCalendarProps {
   isSlotClosed: (slot: any) => boolean;
   handleEventClick?: (info: any) => void;
   handleDatesSet?: (range: DatesSetArg) => void;
+  onEventMount?: (id: string, el: HTMLElement | null) => void;
 }
 
 export default function EventCalendar(props: EventCalendarProps) {
@@ -32,6 +33,7 @@ export default function EventCalendar(props: EventCalendarProps) {
     isSlotClosed,
     handleEventClick,
     handleDatesSet,
+    onEventMount,
   } = props;
 
   const filteredEvents = events.filter((event) => {
@@ -107,6 +109,8 @@ export default function EventCalendar(props: EventCalendarProps) {
         selectOverlap={(event) => true} // todo: configurable
         eventClick={handleEventClick}
         datesSet={handleDatesSet}
+        eventDidMount={(info) => onEventMount?.(info.event.id, info.el)}
+        eventWillUnmount={(info) => onEventMount?.(info.event.id, null)}
       />
     </Box>
   );

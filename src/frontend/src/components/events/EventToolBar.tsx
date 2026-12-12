@@ -9,6 +9,7 @@ interface EventToolBarProps {
   setShowPast: SetStateProp<boolean>;
   showFuture: boolean;
   setShowFuture: SetStateProp<boolean>;
+  onNextBooking?: () => void;
 }
 
 export default function EventToolBar({
@@ -17,6 +18,7 @@ export default function EventToolBar({
   setShowPast,
   showFuture,
   setShowFuture,
+  onNextBooking,
 }: EventToolBarProps) {
   return (
     <Stack direction={"row"} spacing={2} mb={2} alignItems="center">
@@ -26,6 +28,11 @@ export default function EventToolBar({
       >
         Today
       </Button>
+      {onNextBooking && (
+        <Button variant="outlined" onClick={onNextBooking}>
+          Next booking
+        </Button>
+      )}
       <Button
         variant="outlined"
         onClick={() => calendarRef.current?.getApi().changeView("dayGridMonth")}

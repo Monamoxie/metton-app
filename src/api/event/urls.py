@@ -12,6 +12,7 @@ from event.views import (
     PublicProfileView,
     ScheduleDetailView,
     ScheduleOverrideView,
+    UpcomingBookingsView,
     UserAvailableSlotsView,
 )
 
@@ -19,6 +20,7 @@ urlpatterns = [
     path("<str:public_id>/book", BookingView.as_view(), name="book"),
     path("schedule/", ScheduleDetailView.as_view(), name="schedule-detail"),
     path("calendar/", CalendarView.as_view(), name="calendar"),
+    path("calendar/upcoming/", UpcomingBookingsView.as_view(), name="calendar-upcoming"),
     path(
         "bookings/<uuid:booking_id>/accept/",
         BookingDecisionView.as_view(action="accept"),

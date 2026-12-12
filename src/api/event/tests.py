@@ -5,6 +5,7 @@ from datetime import timezone as dt_timezone
 from unittest.mock import patch
 
 from django.core import mail
+from django.utils import timezone
 from icalendar import Calendar
 
 from django.apps import apps as real_apps
@@ -1266,6 +1267,101 @@ class CalendarEventDataTests(TestCase):
         [data] = EventService.prep_event_data([event])
 
         self.assertEqual(data["endRecur"], date(2030, 1, 29))
+
+
+class UpcomingBookingsViewTests(APITestCase):
+    url = "/api/v1/event/calendar/upcoming/"
+
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        self.client.force_authenticate(user=self.host)
+        self.today = timezone.now().date()
+
+    def _booking(self, days_ahead, hour=10, user=None, **overrides):
+        day = self.today + timedelta(days=days_ahead)
+        fields = {
+            "user": user or self.host,
+            "title": f"Call +{days_ahead}",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": day,
+            "start_time": time(hour, 0),
+            "end_date": day,
+            "end_time": time(hour, 30),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def _titles(self, **params):
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200)
+        return [b["title"] for b in response.json()["data"]["bookings"]]
+
+    def test_lists_bookings_in_date_order_including_pending(self):
+        self._booking(9)
+        self._booking(3, status=BookingStatus.PENDING.value)
+        self._booking(5)
+
+        self.assertEqual(self._titles(), ["Call +3", "Call +5", "Call +9"])
+
+    def test_booking_next_week_appears_without_choosing_a_range(self):
+        self._booking(8)
+
+        self.assertEqual(self._titles(), ["Call +8"])
+
+    def test_repeating_booking_appears_once_with_its_next_occurrence(self):
+        weekly = self._booking(
+            2, frequency="1", end_recur=self.today + timedelta(days=60), title="Weekly"
+        )
+
+        response = self.client.get(self.url)
+        bookings = response.json()["data"]["bookings"]
+
+        self.assertEqual([b["booking_id"] for b in bookings], [str(weekly.id)])
+        self.assertTrue(bookings[0]["is_recurring"])
+        self.assertEqual(
+            bookings[0]["start"][:10], (self.today + timedelta(days=2)).isoformat()
+        )
+
+    def test_repeating_booking_skips_occurrences_already_over(self):
+        # Started 10 days ago, repeats weekly: the next date is within the coming week
+        self._booking(-10, frequency="1", end_recur=self.today + timedelta(days=30))
+
+        [booking] = self.client.get(self.url).json()["data"]["bookings"]
+
+        start = datetime.fromisoformat(booking["start"].replace("Z", "+00:00"))
+        self.assertGreater(start, timezone.now())
+        self.assertLessEqual(start.date(), self.today + timedelta(days=7))
+
+    def test_excludes_declined_cancelled_and_past_bookings(self):
+        self._booking(1, status=BookingStatus.DECLINED.value)
+        self._booking(2, status=BookingStatus.CANCELLED.value)
+        self._booking(-2)
+        self._booking(4)
+
+        self.assertEqual(self._titles(), ["Call +4"])
+
+    def test_excludes_other_hosts_bookings(self):
+        other = User.objects.create_user(email="other@example.com", password="password123")
+        self._booking(1, user=other)
+
+        self.assertEqual(self._titles(), [])
+
+    def test_limit_caps_the_list(self):
+        for days in (1, 2, 3):
+            self._booking(days)
+
+        self.assertEqual(self._titles(limit=2), ["Call +1", "Call +2"])
+
+    def test_rejects_a_bad_limit(self):
+        for bad in ("0", "abc", "500"):
+            self.assertEqual(self.client.get(self.url, {"limit": bad}).status_code, 422)
+
+    def test_requires_sign_in(self):
+        self.client.force_authenticate(user=None)
+
+        self.assertEqual(self.client.get(self.url).status_code, 401)
 
 
 class CalendarViewTests(APITestCase):

@@ -59,6 +59,24 @@ class CalendarService:
 
         return sorted(occurrences, key=lambda occurrence: occurrence["start"])
 
+    @classmethod
+    def get_upcoming(cls, user: User, limit: int = 10, now: datetime = None) -> List[dict]:
+        """The host's next bookings in date order: one entry per booking, its next
+        occurrence that hasn't ended yet. Built on get_bookings so it can't disagree with
+        what the calendar shows."""
+        now = now or datetime.now(pytz.UTC)
+        today = now.date()
+        next_occurrence = {}
+        # get_bookings is sorted by start, so the first sighting of a booking is its next one
+        for occurrence in cls.get_bookings(
+            user, today, today + timedelta(days=cls.MAX_RANGE_DAYS)
+        ):
+            if occurrence["end"] <= now:
+                continue
+            next_occurrence.setdefault(occurrence["booking_id"], occurrence)
+
+        return list(next_occurrence.values())[:limit]
+
     @staticmethod
     def get_unavailable(user: User, start_date: date, end_date: date) -> List[dict]:
         """Whole days blocked by the default schedule's overrides, as UTC ranges covering

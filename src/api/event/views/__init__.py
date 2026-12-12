@@ -18,3 +18,4 @@ from .booking_cancel_view import BookingCancelView
 from .managed_booking_view import ManagedBookingView
 from .managed_booking_cancel_view import ManagedBookingCancelView
 from .managed_booking_reschedule_view import ManagedBookingRescheduleView
+from .upcoming_bookings_view import UpcomingBookingsView
