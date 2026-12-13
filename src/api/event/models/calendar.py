@@ -1,0 +1,63 @@
+import uuid
+
+from django.db import models
+from django.db.models import Q
+
+from core import settings
+from event.enums import CalendarKind
+
+
+class Calendar(models.Model):
+    """A named calendar. Personal ones have an owner; team ones belong to a workspace.
+    Bookings and schedules attach to a calendar in later work (METTON-506); this model
+    only says who a calendar is and who may use it."""
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    name = models.CharField(max_length=100)
+    kind = models.CharField(
+        choices=CalendarKind.options(), default=CalendarKind.PERSONAL.value, max_length=10
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="calendars",
+    )
+    workspace = models.ForeignKey(
+        "workspace.Workspace",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="calendars",
+    )
+    timezone = models.CharField(max_length=100, default="UTC")
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "event_calendars"
+        constraints = [
+            # A personal calendar has an owner and no workspace; a team calendar the reverse
+            models.CheckConstraint(
+                condition=(
+                    Q(kind=CalendarKind.PERSONAL.value, owner__isnull=False, workspace__isnull=True)
+                    | Q(kind=CalendarKind.TEAM.value, owner__isnull=True, workspace__isnull=False)
+                ),
+                name="calendar_kind_matches_owner",
+            ),
+            models.UniqueConstraint(
+                fields=["owner"],
+                condition=Q(is_default=True, owner__isnull=False),
+                name="calendar_one_default_per_owner",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace"],
+                condition=Q(is_default=True, workspace__isnull=False),
+                name="calendar_one_default_per_workspace",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name

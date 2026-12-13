@@ -77,3 +77,15 @@ class RepeatOption(Enum):
             "weekly": "Weekly",
         }
         return {option.value: labels[option.value] for option in cls}
+
+
+class CalendarKind(Enum):
+    """PERSONAL calendars belong to one user; TEAM calendars belong to a workspace and are
+    reached through the members' workspace roles."""
+
+    PERSONAL = "personal"
+    TEAM = "team"
+
+    @classmethod
+    def options(cls):
+        return [(kind.value, kind.name.title()) for kind in cls]

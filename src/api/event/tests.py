@@ -13,8 +13,8 @@ from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from event.enums import BookingStatus, EventTypes
-from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.enums import BookingStatus, CalendarKind, EventTypes
+from event.models import Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, InvalidBookingLinkError
 from event.signals import (
@@ -29,9 +29,13 @@ from event.services import (
     BookingInviteService,
     BookingManageService,
     BookingService,
+    CalendarAccessService,
     ScheduleService,
 )
+from django.db import IntegrityError, transaction
 from identity.models.user import User
+from workspace.enums import WorkspaceRoleName
+from workspace.models import Workspace, WorkspaceMembership, WorkspaceRole
 
 
 def open_all_hours(schedule):
@@ -2598,3 +2602,62 @@ class ConcurrentBookingTests(TransactionTestCase):
 
         self.assertEqual(sorted(outcomes), ["booked", "conflict"])
         self.assertEqual(Event.objects.filter(user=self.host).count(), 1)
+
+
+class CalendarModelAndAccessTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(email="owner@example.com", password="password123")
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.team_calendar = CalendarModel.objects.create(
+            name="Acme team", kind=CalendarKind.TEAM.value, workspace=self.workspace
+        )
+        self.personal = CalendarModel.objects.create(name="Mine", owner=self.owner)
+
+    def join(self, user, role_name):
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+
+    def test_personal_calendar_is_for_its_owner_only(self):
+        self.assertTrue(CalendarAccessService.can_view(self.personal, self.owner))
+        self.assertTrue(CalendarAccessService.can_manage(self.personal, self.owner))
+        self.assertFalse(CalendarAccessService.can_view(self.personal, self.other))
+        self.assertFalse(CalendarAccessService.can_manage(self.personal, self.other))
+
+    def test_anonymous_user_gets_nothing(self):
+        from django.contrib.auth.models import AnonymousUser
+
+        self.assertFalse(CalendarAccessService.can_view(self.team_calendar, AnonymousUser()))
+        self.assertFalse(CalendarAccessService.can_manage(self.personal, AnonymousUser()))
+        self.assertEqual(CalendarAccessService.visible_to(AnonymousUser()).count(), 0)
+
+    def test_team_calendar_members_view_but_only_managers_change(self):
+        self.join(self.other, WorkspaceRoleName.MEMBER.value)
+        self.assertTrue(CalendarAccessService.can_view(self.team_calendar, self.other))
+        self.assertFalse(CalendarAccessService.can_manage(self.team_calendar, self.other))
+        self.join(self.owner, WorkspaceRoleName.MANAGER.value)
+        self.assertTrue(CalendarAccessService.can_manage(self.team_calendar, self.owner))
+
+    def test_non_member_cannot_see_team_calendar(self):
+        self.assertFalse(CalendarAccessService.can_view(self.team_calendar, self.other))
+
+    def test_visible_to_lists_own_and_workspace_calendars_once(self):
+        self.join(self.owner, WorkspaceRoleName.ADMIN.value)
+        self.join(self.other, WorkspaceRoleName.MEMBER.value)
+        self.assertCountEqual(
+            CalendarAccessService.visible_to(self.owner), [self.personal, self.team_calendar]
+        )
+        self.assertCountEqual(CalendarAccessService.visible_to(self.other), [self.team_calendar])
+
+    def test_kind_must_match_owner(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CalendarModel.objects.create(name="Bad", kind=CalendarKind.TEAM.value, owner=self.owner)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CalendarModel.objects.create(name="Bad", kind=CalendarKind.PERSONAL.value)
+
+    def test_only_one_default_calendar_per_owner(self):
+        CalendarModel.objects.create(name="First", owner=self.owner, is_default=True)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CalendarModel.objects.create(name="Second", owner=self.owner, is_default=True)
