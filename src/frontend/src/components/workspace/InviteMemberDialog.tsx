@@ -126,10 +126,16 @@ export default function InviteMemberDialog({
     }
   };
 
+  // Clicking away, Escape and the X keep what was typed: the dialog stays mounted, so
+  // reopening it picks up where the user left off. Only Cancel throws the draft away.
   const handleClose = () => {
+    setErrorMessage(null);
+    onClose();
+  };
+
+  const handleDiscard = () => {
     setPendingInvites([]);
     setEmailInput("");
-    setErrorMessage(null);
     onClose();
   };
 
@@ -275,7 +281,7 @@ export default function InviteMemberDialog({
       </DialogContent>
 
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={handleClose} disabled={processing}>
+        <Button onClick={handleDiscard} disabled={processing}>
           Cancel
         </Button>
         <Button

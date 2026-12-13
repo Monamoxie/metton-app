@@ -43,7 +43,10 @@ export default function CreateTeamDialog({
     onClose();
   };
 
-  const handleClose = () => {
+  // Clicking away, Escape and the X keep what was typed; only Cancel discards the draft
+  const handleClose = () => onClose();
+
+  const handleDiscard = () => {
     setTeamName("");
     setDescription("");
     setSelectedMembers([]);
@@ -144,7 +147,7 @@ export default function CreateTeamDialog({
       </DialogContent>
 
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={handleClose}>Cancel</Button>
+        <Button onClick={handleDiscard}>Cancel</Button>
         <Button
           variant="contained"
           onClick={handleCreate}

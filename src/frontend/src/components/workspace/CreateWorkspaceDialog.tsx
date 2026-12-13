@@ -58,7 +58,13 @@ export default function CreateWorkspaceDialog({
     }
   };
 
+  // Clicking away, Escape and the X keep the typed name; only Cancel discards it
   const handleClose = () => {
+    setErrorMessage(null);
+    onClose();
+  };
+
+  const handleDiscard = () => {
     setWorkspaceName("");
     setErrorMessage(null);
     onClose();
@@ -128,7 +134,7 @@ export default function CreateWorkspaceDialog({
       </DialogContent>
 
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={handleClose} disabled={processing}>
+        <Button onClick={handleDiscard} disabled={processing}>
           Cancel
         </Button>
         <Button
