@@ -14,6 +14,9 @@ import EventManager from "./EventManager";
 import { CalendarBooking, CalendarData, SelectedSlot } from "@/types/event";
 import BookingDetailsDialog from "./BookingDetailsDialog";
 import UpcomingBookingsPanel from "./UpcomingBookingsPanel";
+import BookingListView from "./BookingListView";
+import BookingTableView from "./BookingTableView";
+import { EventsView } from "./EventToolBar";
 import BookingRequestsPanel, { uniquePendingBookings } from "./BookingRequestsPanel";
 
 // FullCalendar's range end is exclusive; the API takes inclusive local dates
@@ -82,6 +85,7 @@ export default function EventCard() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   // The booking whose details dialog is open (one occurrence of it)
   const [selectedBooking, setSelectedBooking] = useState<CalendarBooking | null>(null);
+  const [view, setView] = useState<EventsView>("calendar");
   const [upcoming, setUpcoming] = useState<CalendarBooking[]>([]);
   const [upcomingLoaded, setUpcomingLoaded] = useState(false);
   // Ignores responses for a range the user has already navigated away from
@@ -129,7 +133,7 @@ export default function EventCard() {
   };
 
   const loadUpcoming = async () => {
-    const response = await EventService.getUpcomingBookings();
+    const response = await EventService.getUpcomingBookings(50);
     if (response.code === 200) {
       setUpcoming((response.data as { bookings: CalendarBooking[] }).bookings);
     }
@@ -277,6 +281,8 @@ export default function EventCard() {
         setShowPast={setShowPast}
         showFuture={showFuture}
         setShowFuture={setShowFuture}
+        view={view}
+        onViewChange={setView}
         onNextBooking={upcoming.length ? () => showBooking(upcoming[0]) : undefined}
       />
 
@@ -293,6 +299,7 @@ export default function EventCard() {
           gridTemplateColumns: { xs: "1fr", lg: "1fr 320px" },
         }}
       >
+        {view === "calendar" && (
         <EventCalendar
           calendarRef={calendarRef}
           isMobile={isMobile}
@@ -304,6 +311,13 @@ export default function EventCard() {
           handleDatesSet={handleDatesSet}
           isSlotClosed={(slot) => EventService.isSlotClosed(slot, closedSlots)}
         />
+        )}
+        {view === "list" && (
+          <BookingListView bookings={upcoming} loaded={upcomingLoaded} onSelect={setSelectedBooking} />
+        )}
+        {view === "table" && (
+          <BookingTableView bookings={upcoming} loaded={upcomingLoaded} onSelect={setSelectedBooking} />
+        )}
 
         <Box sx={{ display: "grid", gap: 2, alignSelf: "start" }}>
           <BookingRequestsPanel
@@ -315,9 +329,9 @@ export default function EventCard() {
             onDecline={(booking) => decide(booking, "decline")}
           />
           <UpcomingBookingsPanel
-            bookings={upcoming}
+            bookings={upcoming.slice(0, 10)}
             loaded={upcomingLoaded}
-            onSelect={showBooking}
+            onSelect={view === "calendar" ? showBooking : setSelectedBooking}
           />
         </Box>
       </Box>

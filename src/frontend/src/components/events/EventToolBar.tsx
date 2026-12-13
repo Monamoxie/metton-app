@@ -1,4 +1,4 @@
-import { Button, Switch, FormControlLabel, Stack } from "@mui/material";
+import { Button, Switch, FormControlLabel, Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import FullCalendar from "@fullcalendar/react";
 import React, { useRef, useState } from "react";
 import { SetStateProp } from "@/types/core";
@@ -10,7 +10,11 @@ interface EventToolBarProps {
   showFuture: boolean;
   setShowFuture: SetStateProp<boolean>;
   onNextBooking?: () => void;
+  view?: EventsView;
+  onViewChange?: (view: EventsView) => void;
 }
+
+export type EventsView = "calendar" | "list" | "table";
 
 export default function EventToolBar({
   calendarRef,
@@ -19,9 +23,26 @@ export default function EventToolBar({
   showFuture,
   setShowFuture,
   onNextBooking,
+  view = "calendar",
+  onViewChange,
 }: EventToolBarProps) {
   return (
-    <Stack direction={"row"} spacing={2} mb={2} alignItems="center">
+    <Stack direction={"row"} spacing={2} mb={2} alignItems="center" flexWrap="wrap" useFlexGap>
+      {onViewChange && (
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={view}
+          aria-label="View"
+          onChange={(_, next: EventsView | null) => next && onViewChange(next)}
+        >
+          <ToggleButton value="calendar">Calendar</ToggleButton>
+          <ToggleButton value="list">List</ToggleButton>
+          <ToggleButton value="table">Table</ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {view === "calendar" && (
+        <>
       <Button
         variant="contained"
         onClick={() => calendarRef.current?.getApi().today()}
@@ -66,6 +87,8 @@ export default function EventToolBar({
         }
         label="Show Future"
       />
+        </>
+      )}
     </Stack>
   );
 }

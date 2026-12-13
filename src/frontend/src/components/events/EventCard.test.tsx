@@ -473,3 +473,81 @@ describe("describeRepeat", () => {
     expect(describeRepeat({ ...repeating, repeat_days: [1, 3, 5] })).toBe("Every Mon, Wed and Fri");
   });
 });
+
+describe("changing the view (METTON-410)", () => {
+  const later: CalendarBooking = {
+    ...booking,
+    id: "l1_20301201T1000",
+    booking_id: "l1",
+    title: "Strategy call",
+    start: dayjs().add(3, "day").toISOString(),
+    end: dayjs().add(3, "day").add(30, "minute").toISOString(),
+    is_recurring: true,
+    repeat_days: [1, 3],
+    repeat_until: "2031-03-31",
+  };
+
+  beforeEach(() => {
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [], unavailable: [], working_hours: [] })
+    );
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(
+      okResponse({ bookings: [later, { ...pendingBooking, start: dayjs().add(5, "day").toISOString() }] })
+    );
+  });
+
+  it("starts on the calendar and offers List and Table", async () => {
+    render(<EventCard />);
+
+    expect(await screen.findByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "List" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Table" })).toBeInTheDocument();
+    expect(screen.queryByTestId("booking-list")).toBeNull();
+  });
+
+  it("shows upcoming bookings as a day-by-day list and opens one on click", async () => {
+    render(<EventCard />);
+    await userEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    const items = await screen.findAllByTestId("booking-list-item");
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText(/Strategy call/)).toBeInTheDocument();
+    expect(within(items[0]).getByText(/Every Mon and Wed until 31 Mar 2031/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+
+    await userEvent.click(items[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Strategy call")).toBeInTheDocument();
+  });
+
+  it("shows the same bookings as a table with a status column", async () => {
+    render(<EventCard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Table" }));
+
+    const rows = await screen.findAllByTestId("booking-table-row");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Confirmed")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Pending")).toBeInTheDocument();
+  });
+
+  it("brings the calendar controls back when switching to the calendar", async () => {
+    render(<EventCard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Table" }));
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Calendar" }));
+
+    expect(await screen.findByRole("button", { name: "Today" })).toBeInTheDocument();
+  });
+
+  it("says so in the list when nothing is booked", async () => {
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(okResponse({ bookings: [] }));
+    render(<EventCard />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    expect((await screen.findAllByText(/No upcoming bookings/)).length).toBeGreaterThan(0);
+  });
+});
