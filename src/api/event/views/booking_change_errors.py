@@ -7,6 +7,7 @@ from event.exceptions import (
     BookingInPastError,
     BookingNotActiveError,
     BookingNotReschedulableError,
+    BookingOutsideHoursError,
     InvalidBookingLinkError,
 )
 
@@ -24,6 +25,10 @@ _ERRORS = {
     BookingNotReschedulableError: (
         status.HTTP_422_UNPROCESSABLE_ENTITY,
         "A repeating booking can't be rescheduled. Cancel it and book again.",
+    ),
+    BookingOutsideHoursError: (
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        "That time is outside the host's working hours. Please choose another time.",
     ),
     BookingConflictError: (
         status.HTTP_422_UNPROCESSABLE_ENTITY,

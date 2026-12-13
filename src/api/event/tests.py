@@ -34,6 +34,15 @@ from event.services import (
 from identity.models.user import User
 
 
+def open_all_hours(schedule):
+    """Make every moment of every day bookable, for tests about something other than hours."""
+    for day in range(7):
+        ScheduleWeeklyHours.objects.create(
+            schedule=schedule, day_of_week=day, start_time=time(0, 0), end_time=time(23, 59, 59)
+        )
+    return schedule
+
+
 class BookingViewTests(TestCase):
     def setUp(self):
         self.host = User.objects.create_user(
@@ -112,6 +121,129 @@ class BookingViewTests(TestCase):
         self.assertFalse(Event.objects.exists())
 
 
+class BookingWorkingHoursTests(APITestCase):
+    """The public API refuses a booking outside the host's working hours, whatever the
+    booking page offered. 2030-01-08 is a Tuesday (day 2, Sun=0)."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        self.schedule = Schedule.objects.create(
+            user=self.host, name="Working Hours", timezone="Europe/London", is_default=True
+        )
+        # Mon-Fri 09:00-17:00 London time
+        for day in range(1, 6):
+            ScheduleWeeklyHours.objects.create(
+                schedule=self.schedule, day_of_week=day, start_time=time(9), end_time=time(17)
+            )
+
+    def _book(self, **overrides):
+        payload = {
+            "start_date": "2030-01-08",
+            "start_time": "10:00:00",
+            "end_date": "2030-01-08",
+            "end_time": "10:30:00",
+            "title": "Intro call",
+            "email": "guest@example.com",
+            "user_timezone": "Europe/London",
+            "repeat_type": "no",
+        }
+        payload.update(overrides)
+        return self.client.post(
+            f"/api/v1/event/{self.host.public_id}/book/",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_a_booking_inside_the_hours_is_accepted(self):
+        self.assertEqual(self._book().status_code, 201)
+
+    def test_a_booking_that_ends_exactly_at_closing_is_accepted(self):
+        self.assertEqual(self._book(start_time="16:30:00", end_time="17:00:00").status_code, 201)
+
+    def test_a_booking_before_opening_is_refused(self):
+        response = self._book(start_time="08:00:00", end_time="08:30:00")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("working hours", response.json()["message"])
+        self.assertEqual(Event.objects.count(), 0)
+
+    def test_a_booking_running_past_closing_is_refused(self):
+        self.assertEqual(self._book(start_time="16:45:00", end_time="17:15:00").status_code, 422)
+
+    def test_a_booking_on_a_day_with_no_hours_is_refused(self):
+        # Saturday 12 Jan 2030
+        response = self._book(start_date="2030-01-12", end_date="2030-01-12")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_a_day_blocked_by_an_override_is_refused(self):
+        ScheduleOverride.objects.create(
+            schedule=self.schedule, date=date(2030, 1, 8), is_unavailable=True
+        )
+
+        self.assertEqual(self._book().status_code, 422)
+
+    def test_an_override_with_its_own_hours_replaces_the_weekly_ones(self):
+        ScheduleOverride.objects.create(
+            schedule=self.schedule,
+            date=date(2030, 1, 12),
+            is_unavailable=False,
+            start_time=time(10),
+            end_time=time(12),
+        )
+
+        response = self._book(start_date="2030-01-12", end_date="2030-01-12")
+
+        self.assertEqual(response.status_code, 201)
+
+    def test_the_guests_timezone_is_converted_before_checking(self):
+        # 10:00 in New York is 15:00 in London: inside the hours. 05:00 there is 10:00 London.
+        ok = self._book(user_timezone="America/New_York", start_time="10:00:00", end_time="10:30:00")
+        # 14:00 in New York is 19:00 in London: after closing.
+        late = self._book(user_timezone="America/New_York", start_time="14:00:00", end_time="14:30:00")
+
+        self.assertEqual(ok.status_code, 201)
+        self.assertEqual(late.status_code, 422)
+
+    def test_a_repeating_booking_is_refused_if_any_date_is_outside(self):
+        # Every Tue and Sat for a few weeks: the Saturdays have no hours
+        response = self._book(
+            repeat_type="weekly", days=["2", "6"], end_recur="2030-01-31"
+        )
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_a_repeating_booking_on_open_days_is_accepted(self):
+        response = self._book(repeat_type="weekly", days=["2", "4"], end_recur="2030-01-31")
+
+        self.assertEqual(response.status_code, 201)
+
+    def test_a_host_with_no_schedule_has_set_no_hours_so_nothing_is_checked(self):
+        self.schedule.delete()
+
+        self.assertEqual(self._book(start_time="03:00:00", end_time="03:30:00").status_code, 201)
+
+    def test_rescheduling_into_closed_hours_is_refused_and_leaves_the_booking_alone(self):
+        booking = Event.objects.get(pk=self._book().json()["data"]["booking"]["id"])
+        token = BookingManageService.make_token(booking)
+
+        response = self.client.post(
+            f"/api/v1/event/manage/{token}/reschedule/",
+            {
+                "start_date": "2030-01-09",
+                "start_time": "20:00:00",
+                "end_date": "2030-01-09",
+                "end_time": "20:30:00",
+                "user_timezone": "Europe/London",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 422)
+        booking.refresh_from_db()
+        self.assertEqual(booking.start_date, date(2030, 1, 8))
+
+
 class BookingDuplicatePreventionTests(TestCase):
     def setUp(self):
         self.host = User.objects.create_user(
@@ -148,9 +280,9 @@ class BookingDuplicatePreventionTests(TestCase):
         self.assertEqual(Event.objects.filter(user=self.host).count(), 1)
 
     def test_overlapping_booking_allowed_when_host_opts_in(self):
-        schedule = Schedule.objects.create(
+        schedule = open_all_hours(Schedule.objects.create(
             user=self.host, name="Working Hours", timezone="UTC", is_default=True
-        )
+        ))
         ScheduleService.update_booking_rules(schedule, allow_multiple_per_slot=True)
 
         self._book()
@@ -849,8 +981,10 @@ class CreateBookingViewTests(TestCase):
         self.assertEqual(Event.objects.filter(user=self.host).count(), 1)
 
     def test_overlapping_booking_allowed_when_host_opts_in(self):
-        schedule = Schedule.objects.create(
-            user=self.host, name="Working Hours", timezone="UTC", is_default=True
+        schedule = open_all_hours(
+            Schedule.objects.create(
+                user=self.host, name="Working Hours", timezone="UTC", is_default=True
+            )
         )
         ScheduleService.update_booking_rules(schedule, allow_multiple_per_slot=True)
 
@@ -1050,9 +1184,9 @@ class BookingConfirmationEmailTests(TestCase):
             self.assertEqual(vevent["UID"], f"{event.id}@metton")
 
     def test_guest_sees_their_timezone_and_host_sees_their_schedule_timezone(self, mock_delay):
-        Schedule.objects.create(
+        open_all_hours(Schedule.objects.create(
             user=self.host, name="Working Hours", timezone="Europe/London", is_default=True
-        )
+        ))
 
         self._book()
 
@@ -1400,8 +1534,12 @@ class UpcomingBookingsViewTests(APITestCase):
         self.assertEqual(self._titles(), ["Call +8"])
 
     def test_repeating_booking_appears_once_with_its_next_occurrence(self):
+        start = self.today + timedelta(days=2)
         weekly = self._booking(
-            2, frequency="1", end_recur=self.today + timedelta(days=60), title="Weekly"
+            2,
+            frequency=str((start.weekday() + 1) % 7),  # its own weekday, Sun=0
+            end_recur=self.today + timedelta(days=60),
+            title="Weekly",
         )
 
         response = self.client.get(self.url)
@@ -1657,7 +1795,7 @@ class BookingApprovalTests(APITestCase):
         self.other_host = User.objects.create_user(
             email="other@example.com", password="password123"
         )
-        schedule = ScheduleService.get_or_create_default_for_user(self.host)
+        schedule = open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
         ScheduleService.update_booking_rules(schedule, requires_approval=True)
 
     def _book(self, **overrides):
@@ -1882,6 +2020,7 @@ class BookingSignalTests(TestCase):
         self.host = User.objects.create_user(
             email="host@example.com", password="password123"
         )
+        open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
         self.received = []
 
     def _listen(self, signal):
@@ -1984,7 +2123,7 @@ class BookingCancelRescheduleTests(APITestCase):
         self.other_host = User.objects.create_user(
             email="other@example.com", password="password123"
         )
-        ScheduleService.get_or_create_default_for_user(self.host)
+        open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
 
     def _booking(self, host=None, **overrides):
         fields = {
@@ -2351,7 +2490,7 @@ class BookingCancelRescheduleSignalTests(TestCase):
 
     def setUp(self):
         self.host = User.objects.create_user(email="host@example.com", password="password123")
-        ScheduleService.get_or_create_default_for_user(self.host)
+        open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
         self.received = []
 
     def _listen(self, signal):

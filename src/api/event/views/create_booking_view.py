@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.exceptions import BookingConflictError
+from event.exceptions import BookingConflictError, BookingOutsideHoursError
 from event.serializers.booking_create_serializer import BookingCreateSerializer
 from event.serializers.booking_serializer import BookingSerializer
 from event.services import BookingService
@@ -35,6 +35,13 @@ class CreateBookingView(APIView):
 
         try:
             booking = BookingService.create_booking(host, serializer.validated_data)
+        except BookingOutsideHoursError:
+            return Response(
+                {
+                    "_message": "That time is outside the host's working hours. Please choose another time."
+                },
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         except BookingConflictError:
             return Response(
                 {

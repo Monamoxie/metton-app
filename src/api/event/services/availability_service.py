@@ -42,17 +42,7 @@ class AvailabilityService:
         latest_bookable_date = now.date() + timedelta(days=max_booking_days)
         end_date = min(end_date, latest_bookable_date)
 
-        overrides = {
-            override.date: override
-            for override in ScheduleOverride.objects.filter(
-                schedule=schedule, date__range=(start_date, end_date)
-            )
-        }
-        weekly_hours_by_day: dict = {}
-        for entry in ScheduleWeeklyHours.objects.filter(schedule=schedule):
-            weekly_hours_by_day.setdefault(entry.day_of_week, []).append(
-                (entry.start_time, entry.end_time)
-            )
+        overrides, weekly_hours_by_day = cls._load_hours(schedule, start_date, end_date)
 
         # Widen the booking lookup by a day on each side: a booking's start_date is stored
         # against *its own* recorded timezone (the booker's, not necessarily the host's), so
@@ -96,6 +86,47 @@ class AvailabilityService:
             current_date += timedelta(days=1)
 
         return slots
+
+    @staticmethod
+    def _load_hours(schedule: Schedule, start_date: date_cls, end_date: date_cls):
+        """(date overrides keyed by date, weekly hours as {day_of_week: [(start, end)]})."""
+        overrides = {
+            override.date: override
+            for override in ScheduleOverride.objects.filter(
+                schedule=schedule, date__range=(start_date, end_date)
+            )
+        }
+        weekly_hours_by_day: dict = {}
+        for entry in ScheduleWeeklyHours.objects.filter(schedule=schedule):
+            weekly_hours_by_day.setdefault(entry.day_of_week, []).append(
+                (entry.start_time, entry.end_time)
+            )
+        return overrides, weekly_hours_by_day
+
+    @classmethod
+    def is_within_working_hours(cls, schedule: Schedule, occurrences: List[dict]) -> bool:
+        """True if every occurrence ({"start", "end"} in UTC) sits inside one of the
+        schedule's working windows on its date, in the schedule's own timezone. A booking
+        that runs past midnight, or onto a day with no hours or an unavailable override,
+        is outside."""
+        if not occurrences:
+            return True
+
+        tz = pytz.timezone(schedule.timezone)
+        local = [
+            (o["start"].astimezone(tz), o["end"].astimezone(tz)) for o in occurrences
+        ]
+        overrides, weekly_hours_by_day = cls._load_hours(
+            schedule, min(s.date() for s, _ in local), max(s.date() for s, _ in local)
+        )
+
+        for start, end in local:
+            if start.date() != end.date():
+                return False
+            windows = cls._windows_for_date(start.date(), overrides, weekly_hours_by_day)
+            if not any(w_start <= start.time() and end.time() <= w_end for w_start, w_end in windows):
+                return False
+        return True
 
     @classmethod
     def has_conflicting_booking(

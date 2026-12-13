@@ -13,11 +13,13 @@ from event.exceptions import (
     BookingNotActiveError,
     BookingNotPendingError,
     BookingNotReschedulableError,
+    BookingOutsideHoursError,
     ScheduleNotFoundError,
 )
 from event.models import Event, ScheduleBookingRules
 from event.services.availability_service import AvailabilityService
 from event.services.booking_invite_service import BookingInviteService
+from event.services.booking_occurrence_service import BookingOccurrenceService
 from event.services.schedule_service import ScheduleService
 from event.signals import (
     booking_accepted,
@@ -68,6 +70,7 @@ class BookingService:
         requires_approval = False
         buffer_before = 0
         buffer_after = 0
+        cls._require_working_hours(host, validated_data, frequency)
         try:
             schedule = ScheduleService.get_default_for_user(host)
             rules = getattr(schedule, "booking_rules", None)
@@ -242,6 +245,7 @@ class BookingService:
             if new_start <= timezone.now():
                 raise BookingInPastError()
 
+            cls._require_working_hours(booking.user, validated_data)
             rules = cls._booking_rules(booking.user)
             if not rules.allow_multiple_per_slot and AvailabilityService.has_conflicting_booking(
                 booking.user,
@@ -267,6 +271,28 @@ class BookingService:
             cls._emit_on_commit(booking_rescheduled, booking)
 
         return booking
+
+    @staticmethod
+    def _require_working_hours(host: User, validated_data: dict, frequency: str = "") -> None:
+        """Every occurrence must fall inside the host's working hours. The booking page only
+        offers such slots, but the API is public, so it is enforced here too. A host with no
+        schedule yet has set no hours, so nothing is checked."""
+        try:
+            schedule = ScheduleService.get_default_for_user(host)
+        except ScheduleNotFoundError:
+            return
+
+        occurrences = BookingOccurrenceService.occurrences_in_utc(
+            validated_data["start_date"],
+            validated_data["start_time"],
+            validated_data["end_date"],
+            validated_data["end_time"],
+            validated_data["user_timezone"],
+            frequency,
+            validated_data.get("end_recur"),
+        )
+        if not AvailabilityService.is_within_working_hours(schedule, occurrences):
+            raise BookingOutsideHoursError()
 
     @staticmethod
     def _require_active(booking: Event) -> None:
