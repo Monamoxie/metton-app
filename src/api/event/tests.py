@@ -2661,3 +2661,119 @@ class CalendarModelAndAccessTests(TestCase):
         CalendarModel.objects.create(name="First", owner=self.owner, is_default=True)
         with self.assertRaises(IntegrityError), transaction.atomic():
             CalendarModel.objects.create(name="Second", owner=self.owner, is_default=True)
+
+
+class CalendarEndpointTests(APITestCase):
+    list_url = "/api/v1/event/calendars/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="me@example.com", password="password123")
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.client.force_authenticate(user=self.user)
+
+    def join(self, user, role_name):
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+
+    def detail(self, calendar):
+        return f"{self.list_url}{calendar.public_id}/"
+
+    def test_requires_login(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.list_url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_first_personal_calendar_becomes_default_and_second_does_not(self):
+        first = self.client.post(self.list_url, {"name": "Work", "timezone": "Africa/Lagos"})
+        second = self.client.post(self.list_url, {"name": "Side"})
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(first.json()["data"]["calendar"]["is_default"])
+        self.assertFalse(second.json()["data"]["calendar"]["is_default"])
+        self.assertEqual(first.json()["data"]["calendar"]["timezone"], "Africa/Lagos")
+
+    def test_creating_a_new_default_takes_the_flag_from_the_old_one(self):
+        old = CalendarModel.objects.create(name="Old", owner=self.user, is_default=True)
+        response = self.client.post(self.list_url, {"name": "New", "is_default": True})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        old.refresh_from_db()
+        self.assertFalse(old.is_default)
+
+    def test_invalid_input_is_422(self):
+        self.assertEqual(self.client.post(self.list_url, {}).status_code, 422)
+        self.assertEqual(
+            self.client.post(self.list_url, {"name": "X", "timezone": "Mars/Base"}).status_code, 422
+        )
+        self.assertEqual(
+            self.client.post(self.list_url, {"name": "X", "kind": "team"}).status_code, 422
+        )
+        self.assertEqual(
+            self.client.post(self.list_url, {"name": "X", "workspace": "acme"}).status_code, 422
+        )
+
+    def test_list_shows_own_and_workspace_calendars_but_not_strangers(self):
+        self.join(self.user, WorkspaceRoleName.MEMBER.value)
+        mine = CalendarModel.objects.create(name="Mine", owner=self.user)
+        team = CalendarModel.objects.create(name="Team", kind="team", workspace=self.workspace)
+        CalendarModel.objects.create(name="Theirs", owner=self.other)
+        data = self.client.get(self.list_url).json()["data"]["calendars"]
+        self.assertCountEqual([c["id"] for c in data], [str(mine.public_id), str(team.public_id)])
+        self.assertEqual({c["workspace"] for c in data}, {None, "acme"})
+
+    def test_team_calendar_needs_a_manager_role(self):
+        self.join(self.user, WorkspaceRoleName.MEMBER.value)
+        body = {"name": "Team", "kind": "team", "workspace": "acme"}
+        self.assertEqual(self.client.post(self.list_url, body).status_code, 404)
+        WorkspaceMembership.objects.update(
+            role=WorkspaceRole.objects.get_or_create(
+                name=WorkspaceRoleName.MANAGER.value, defaults={"label": "m", "is_system": True}
+            )[0]
+        )
+        response = self.client.post(self.list_url, body)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["data"]["calendar"]["workspace"], "acme")
+        self.assertTrue(response.json()["data"]["calendar"]["is_default"])
+
+    def test_unknown_workspace_looks_the_same_as_a_forbidden_one(self):
+        response = self.client.post(self.list_url, {"name": "T", "kind": "team", "workspace": "nope"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_stranger_cannot_even_see_a_calendar(self):
+        theirs = CalendarModel.objects.create(name="Theirs", owner=self.other)
+        self.assertEqual(self.client.get(self.detail(theirs)).status_code, 404)
+        self.assertEqual(self.client.patch(self.detail(theirs), {"name": "x"}).status_code, 404)
+        self.assertEqual(self.client.delete(self.detail(theirs)).status_code, 404)
+
+    def test_owner_can_rename_and_change_timezone(self):
+        calendar = CalendarModel.objects.create(name="Old", owner=self.user, is_default=True)
+        response = self.client.patch(self.detail(calendar), {"name": "New", "timezone": "Europe/Paris"})
+        self.assertEqual(response.status_code, 200)
+        calendar.refresh_from_db()
+        self.assertEqual((calendar.name, calendar.timezone), ("New", "Europe/Paris"))
+        self.assertEqual(self.client.patch(self.detail(calendar), {"timezone": "bad"}).status_code, 422)
+
+    def test_making_another_calendar_the_default_moves_the_flag(self):
+        first = CalendarModel.objects.create(name="A", owner=self.user, is_default=True)
+        second = CalendarModel.objects.create(name="B", owner=self.user)
+        self.assertEqual(self.client.patch(self.detail(second), {"is_default": True}).status_code, 200)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.is_default, second.is_default), (False, True))
+
+    def test_default_calendar_cannot_be_deleted_but_others_can(self):
+        default = CalendarModel.objects.create(name="A", owner=self.user, is_default=True)
+        extra = CalendarModel.objects.create(name="B", owner=self.user)
+        self.assertEqual(self.client.delete(self.detail(default)).status_code, 409)
+        self.assertEqual(self.client.delete(self.detail(extra)).status_code, 200)
+        self.assertFalse(CalendarModel.objects.filter(pk=extra.pk).exists())
+        self.assertTrue(CalendarModel.objects.filter(pk=default.pk).exists())
+
+    def test_workspace_member_can_view_but_not_change_a_team_calendar(self):
+        self.join(self.user, WorkspaceRoleName.MEMBER.value)
+        team = CalendarModel.objects.create(name="Team", kind="team", workspace=self.workspace)
+        self.assertEqual(self.client.get(self.detail(team)).status_code, 200)
+        self.assertEqual(self.client.patch(self.detail(team), {"name": "x"}).status_code, 403)
+        self.assertEqual(self.client.delete(self.detail(team)).status_code, 403)
+        team.refresh_from_db()
+        self.assertEqual(team.name, "Team")

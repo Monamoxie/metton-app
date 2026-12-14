@@ -37,6 +37,9 @@ class MessageBag:
 
     # Generic messages
     GENERIC_ERROR_MESSAGE = _("An error occurred while processing your request")
+    CALENDAR_DEFAULT_CANNOT_BE_DELETED = _(
+        "The default calendar can't be deleted. Make another calendar the default first."
+    )
     GENERIC_SUCCESS_MESSAGE = _("Action completed successfully")
     ACTION_NOT_ALLOWED = _("You do not have permission to perform this action")
 

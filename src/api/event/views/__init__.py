@@ -19,3 +19,5 @@ from .managed_booking_view import ManagedBookingView
 from .managed_booking_cancel_view import ManagedBookingCancelView
 from .managed_booking_reschedule_view import ManagedBookingRescheduleView
 from .upcoming_bookings_view import UpcomingBookingsView
+from .calendar_list_view import CalendarListView
+from .calendar_detail_view import CalendarDetailView

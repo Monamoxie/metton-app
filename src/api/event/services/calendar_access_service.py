@@ -34,6 +34,12 @@ class CalendarAccessService:
         )
 
     @staticmethod
+    def can_create_team_calendar(workspace, user) -> bool:
+        return WorkspaceMembershipService.has_any_role(
+            workspace, user, CalendarAccessService.MANAGER_ROLES
+        )
+
+    @staticmethod
     def visible_to(user):
         """Every calendar the user can see: their own plus those of workspaces they belong to."""
         from django.db.models import Q

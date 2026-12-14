@@ -9,6 +9,8 @@ from .booking_not_active_error import BookingNotActiveError
 from .booking_in_past_error import BookingInPastError
 from .booking_not_reschedulable_error import BookingNotReschedulableError
 from .invalid_booking_link_error import InvalidBookingLinkError
+from .calendar_default_error import CalendarDefaultError
+from .calendar_workspace_error import CalendarWorkspaceError
 
 __all__ = [
     "ScheduleNotFoundError",
@@ -22,4 +24,6 @@ __all__ = [
     "BookingInPastError",
     "BookingNotReschedulableError",
     "InvalidBookingLinkError",
+    "CalendarDefaultError",
+    "CalendarWorkspaceError",
 ]
