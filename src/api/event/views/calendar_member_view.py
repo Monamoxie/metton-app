@@ -48,7 +48,10 @@ class CalendarMemberView(APIView):
 
         try:
             member = CalendarMemberService.set_access(
-                calendar, serializer.validated_data["user_id"], serializer.validated_data["level"]
+                calendar,
+                serializer.validated_data["user_id"],
+                serializer.validated_data["level"],
+                actor=request.user,
             )
         except CalendarNotTeamError:
             return Response({"_message": MessageBag.CALENDAR_NOT_TEAM}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
@@ -67,7 +70,7 @@ class CalendarMemberView(APIView):
         if isinstance(calendar, Response):
             return calendar
         try:
-            CalendarMemberService.remove(calendar, user_id)
+            CalendarMemberService.remove(calendar, user_id, actor=request.user)
         except CalendarMemberNotFoundError:
             return self._not_found("Calendar member")
         return Response({"_message": MessageBag.DELETED_SUCCESSFULLY.format(data="Access")})

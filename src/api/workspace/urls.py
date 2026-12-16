@@ -1,5 +1,6 @@
 from django.urls import path
 
+from workspace.views.audit_log_view import AuditLogView
 from workspace.views.team_list_create_view import TeamListCreateView
 from workspace.views.team_member_list_view import TeamMemberListView
 from workspace.views.workspace_detail_view import WorkspaceDetailView
@@ -31,6 +32,7 @@ urlpatterns = [
         TeamMemberListView.as_view(),
         name="team-member-list",
     ),
+    path("<slug:slug>/audit-logs/", AuditLogView.as_view(), name="workspace-audit-logs"),
     path(
         "<slug:slug>/members/",
         WorkspaceMemberListView.as_view(),

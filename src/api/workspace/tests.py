@@ -8,6 +8,9 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
+from workspace.enums import AuditAction
+from workspace.models.audit_log import AuditLogImmutableError
+from workspace.services import AuditService
 
 from identity.models.user import User
 from workspace.enums import WorkspaceInvitationStatus, WorkspaceRoleName
@@ -1321,3 +1324,119 @@ class WorkspaceInvitationServiceTests(TestCase):
 
         with self.assertRaises(InvitationExpiredError):
             WorkspaceInvitationService.accept(invitations[0].plain_token, invitee)
+
+
+class AuditLogTests(APITestCase):
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.admin = self.user_in("admin@example.com", WorkspaceRoleName.ADMIN.value)
+        self.manager = self.user_in("manager@example.com", WorkspaceRoleName.MANAGER.value)
+        self.member = self.user_in("member@example.com", WorkspaceRoleName.MEMBER.value)
+        self.url = "/api/v1/workspace/acme/audit-logs/"
+        self.calendars = "/api/v1/event/calendars/"
+
+    def user_in(self, email, role_name):
+        user = User.objects.create_user(email=email, password="password123")
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+        return user
+
+    def actions(self, **params):
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return [entry["action"] for entry in response.json()["data"]["entries"]]
+
+    def test_calendar_lifecycle_is_recorded_newest_first(self):
+        self.client.force_authenticate(user=self.admin)
+        created = self.client.post(
+            self.calendars, {"name": "Sales", "kind": "team", "workspace": "acme"}
+        ).json()["data"]["calendar"]
+        url = f"{self.calendars}{created['id']}/"
+        self.client.post(self.calendars, {"name": "Other", "kind": "team", "workspace": "acme"})
+        self.client.patch(url, {"name": "Sales team", "buffer_after_minutes": 10})
+        self.client.patch(url, {"is_restricted": True})
+        self.client.post(f"{url}members/", {"user_id": self.member.public_id, "level": "edit"})
+        self.client.delete(f"{url}members/{self.member.public_id}/")
+        self.client.delete(url)  # the default one: refused, so not logged
+        self.assertEqual(
+            self.actions(),
+            [
+                "calendar.access_revoked",
+                "calendar.access_granted",
+                "calendar.restriction_changed",
+                "calendar.updated",
+                "calendar.created",
+                "calendar.created",
+            ],
+        )
+
+    def test_entry_says_who_what_and_the_change(self):
+        self.client.force_authenticate(user=self.admin)
+        created = self.client.post(
+            self.calendars, {"name": "Sales", "kind": "team", "workspace": "acme"}
+        ).json()["data"]["calendar"]
+        self.client.patch(f"{self.calendars}{created['id']}/", {"name": "Renamed"})
+        entry = self.client.get(self.url, {"action": "calendar.updated"}).json()["data"]["entries"][0]
+        self.assertEqual(entry["actor"]["email"], "admin@example.com")
+        self.assertEqual((entry["target_type"], entry["target_id"]), ("calendar", created["id"]))
+        self.assertEqual(entry["target_label"], "Renamed")
+        self.assertEqual(entry["metadata"], {"changes": {"name": ["Sales", "Renamed"]}})
+
+    def test_no_change_means_no_entry_and_personal_calendars_are_not_logged(self):
+        self.client.force_authenticate(user=self.admin)
+        mine = self.client.post(self.calendars, {"name": "Mine"}).json()["data"]["calendar"]
+        self.client.patch(f"{self.calendars}{mine['id']}/", {"name": "Renamed"})
+        self.assertEqual(self.actions(), [])
+
+    def test_role_change_is_recorded_with_old_and_new_role(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(
+            f"/api/v1/workspace/acme/members/{self.member.public_id}/", {"role": "Manager"}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        entry = self.client.get(self.url).json()["data"]["entries"][0]
+        self.assertEqual(entry["action"], "member.role_changed")
+        self.assertEqual(entry["target_label"], "member@example.com")
+        self.assertEqual(entry["metadata"], {"old_role": "Member", "new_role": "Manager"})
+
+    def test_only_owner_and_admin_can_read(self):
+        for user, expected in ((self.manager, 403), (self.member, 403), (self.admin, 200)):
+            self.client.force_authenticate(user=user)
+            self.assertEqual(self.client.get(self.url).status_code, expected)
+        outsider = User.objects.create_user(email="out@example.com", password="password123")
+        self.client.force_authenticate(user=outsider)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_paging_with_before_and_limit(self):
+        for number in range(5):
+            AuditService.record(self.workspace, self.admin, AuditAction.CALENDAR_CREATED, target_label=str(number))
+        self.client.force_authenticate(user=self.admin)
+        first = self.client.get(self.url, {"limit": 2}).json()["data"]
+        self.assertEqual([e["target_label"] for e in first["entries"]], ["4", "3"])
+        second = self.client.get(self.url, {"limit": 2, "before": first["next_before"]}).json()["data"]
+        self.assertEqual([e["target_label"] for e in second["entries"]], ["2", "1"])
+        last = self.client.get(self.url, {"limit": 2, "before": second["next_before"]}).json()["data"]
+        self.assertEqual([e["target_label"] for e in last["entries"]], ["0"])
+        self.assertIsNone(last["next_before"])
+
+    def test_bad_query_is_422(self):
+        self.client.force_authenticate(user=self.admin)
+        for params in ({"action": "nope"}, {"limit": 0}, {"before": "x"}):
+            self.assertEqual(self.client.get(self.url, params).status_code, 422, params)
+
+    def test_entries_are_append_only(self):
+        entry = AuditService.record(self.workspace, self.admin, AuditAction.CALENDAR_CREATED)
+        entry.target_label = "tampered"
+        with self.assertRaises(AuditLogImmutableError):
+            entry.save()
+        with self.assertRaises(AuditLogImmutableError):
+            entry.delete()
+
+    def test_entry_survives_its_actor_being_deleted(self):
+        entry = AuditService.record(self.workspace, self.manager, AuditAction.CALENDAR_CREATED)
+        self.manager.delete()
+        entry.refresh_from_db()
+        self.assertIsNone(entry.actor_id)
+        self.assertEqual(entry.actor_email, "manager@example.com")

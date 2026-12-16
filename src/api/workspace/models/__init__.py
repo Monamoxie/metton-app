@@ -4,6 +4,7 @@ from .workspace_membership import WorkspaceMembership
 from .workspace_invitation import WorkspaceInvitation
 from .team import Team
 from .team_membership import TeamMembership
+from .audit_log import AuditLog
 
 __all__ = [
     "Workspace",
@@ -12,4 +13,5 @@ __all__ = [
     "WorkspaceInvitation",
     "Team",
     "TeamMembership",
+    "AuditLog",
 ]

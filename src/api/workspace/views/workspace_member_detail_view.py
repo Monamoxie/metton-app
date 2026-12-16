@@ -94,7 +94,9 @@ class WorkspaceMemberDetailView(APIView):
                 )
 
         if new_role:
-            membership = WorkspaceMembershipService.change_role(membership, new_role)
+            membership = WorkspaceMembershipService.change_role(
+                membership, new_role, actor=request.user
+            )
 
         if team:
             TeamMembershipService.move_member(workspace, membership.user, team)

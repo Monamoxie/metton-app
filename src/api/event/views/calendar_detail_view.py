@@ -65,7 +65,7 @@ class CalendarDetailView(APIView):
             self.permission_denied(request)
 
         try:
-            calendar = CalendarManagementService.update(calendar, **changes)
+            calendar = CalendarManagementService.update(calendar, actor=request.user, **changes)
         except CalendarNotTeamError:
             return Response(
                 {"_message": MessageBag.CALENDAR_NOT_TEAM},
@@ -85,7 +85,7 @@ class CalendarDetailView(APIView):
         self._require_manage(request, calendar)
 
         try:
-            CalendarManagementService.delete(calendar)
+            CalendarManagementService.delete(calendar, actor=request.user)
         except CalendarDefaultError:
             return Response(
                 {"_message": MessageBag.CALENDAR_DEFAULT_CANNOT_BE_DELETED},

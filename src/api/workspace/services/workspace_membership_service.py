@@ -1,3 +1,4 @@
+from django.db import transaction
 from typing import TYPE_CHECKING
 
 from django.db.models import QuerySet
@@ -94,11 +95,25 @@ class WorkspaceMembershipService:
         ).exists()
 
     @staticmethod
+    @transaction.atomic
     def change_role(
-        membership: WorkspaceMembership, new_role_name: str
+        membership: WorkspaceMembership, new_role_name: str, actor=None
     ) -> WorkspaceMembership:
+        from workspace.enums import AuditAction
+        from workspace.services.audit_service import AuditService
+
+        old_role_name = membership.role.name
         membership.role = WorkspaceRole.objects.get(name=new_role_name)
         membership.save(update_fields=["role", "updated_at"])
+        AuditService.record(
+            membership.workspace,
+            actor,
+            AuditAction.MEMBER_ROLE_CHANGED,
+            target=membership.user,
+            target_label=membership.user.email,
+            old_role=old_role_name,
+            new_role=new_role_name,
+        )
         return membership
 
     @staticmethod

@@ -7,7 +7,9 @@ from event.enums import CalendarKind
 from event.exceptions import CalendarDefaultError, CalendarNotTeamError, CalendarWorkspaceError
 from event.models import Calendar
 from event.services.calendar_access_service import CalendarAccessService
+from workspace.enums import AuditAction
 from workspace.models import Workspace
+from workspace.services import AuditService
 
 
 class CalendarManagementService:
@@ -53,7 +55,7 @@ class CalendarManagementService:
         if is_default:
             Calendar.objects.filter(**scope, is_default=True).update(is_default=False)
 
-        return Calendar.objects.create(
+        calendar = Calendar.objects.create(
             name=name,
             kind=kind,
             owner=None if workspace else user,
@@ -62,12 +64,18 @@ class CalendarManagementService:
             is_default=is_default,
             **{key: value for key, value in settings.items() if key in CalendarManagementService.SETTINGS},
         )
+        CalendarManagementService._audit(calendar, user, AuditAction.CALENDAR_CREATED)
+        return calendar
 
     @staticmethod
     @transaction.atomic
-    def update(calendar: Calendar, **fields) -> Calendar:
+    def update(calendar: Calendar, actor=None, **fields) -> Calendar:
         """Rename, change settings (timezone, language, buffers), or make this the default. A default can't be
         un-defaulted directly: make another calendar the default instead."""
+        before = {
+            field: getattr(calendar, field)
+            for field in ("name", "is_default", "is_restricted", *CalendarManagementService.SETTINGS)
+        }
         for field in ("name", *CalendarManagementService.SETTINGS):
             if field in fields:
                 setattr(calendar, field, fields[field])
@@ -82,13 +90,36 @@ class CalendarManagementService:
             )
             calendar.is_default = True
         calendar.save()
+
+        changes = {
+            field: [old, getattr(calendar, field)]
+            for field, old in before.items()
+            if getattr(calendar, field) != old
+        }
+        if "is_restricted" in changes:
+            CalendarManagementService._audit(
+                calendar, actor, AuditAction.CALENDAR_RESTRICTION_CHANGED, restricted=calendar.is_restricted
+            )
+            del changes["is_restricted"]
+        if changes:
+            CalendarManagementService._audit(calendar, actor, AuditAction.CALENDAR_UPDATED, changes=changes)
         return calendar
 
     @staticmethod
-    def delete(calendar: Calendar) -> None:
+    @transaction.atomic
+    def delete(calendar: Calendar, actor=None) -> None:
         if calendar.is_default:
             raise CalendarDefaultError()
+        CalendarManagementService._audit(calendar, actor, AuditAction.CALENDAR_DELETED)
         calendar.delete()
+
+    @staticmethod
+    def _audit(calendar: Calendar, actor, action: AuditAction, **metadata) -> None:
+        """Personal calendars have no workspace to report to, so only team calendars are logged."""
+        if calendar.workspace_id:
+            AuditService.record(
+                calendar.workspace, actor, action, target=calendar, target_label=calendar.name, **metadata
+            )
 
     @staticmethod
     def _scope(calendar: Calendar) -> dict:
