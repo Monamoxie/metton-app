@@ -4,8 +4,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.exceptions import CalendarDefaultError
+from event.enums import CalendarKind
+from event.exceptions import CalendarDefaultError, CalendarNotTeamError
 from event.policies import CanManageCalendar
+from event.services import CalendarAccessService
 from event.serializers.calendar_serializer import CalendarSerializer, CalendarUpdateSerializer
 from event.services import CalendarManagementService
 
@@ -52,7 +54,23 @@ class CalendarDetailView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
-        calendar = CalendarManagementService.update(calendar, **serializer.validated_data)
+        # Form posts report an unsent checkbox as False, so keep only what was really sent
+        changes = {key: value for key, value in serializer.validated_data.items() if key in request.data}
+
+        if (
+            "is_restricted" in changes
+            and calendar.kind == CalendarKind.TEAM.value
+            and not CalendarAccessService.can_manage_access(calendar, request.user)
+        ):
+            self.permission_denied(request)
+
+        try:
+            calendar = CalendarManagementService.update(calendar, **changes)
+        except CalendarNotTeamError:
+            return Response(
+                {"_message": MessageBag.CALENDAR_NOT_TEAM},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         return Response(
             {
                 "_message": MessageBag.UPDATED_SUCCESSFULLY.format(data="Calendar"),

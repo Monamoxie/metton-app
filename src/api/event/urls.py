@@ -6,6 +6,7 @@ from event.views import (
     BookingView,
     CalendarDetailView,
     CalendarListView,
+    CalendarMemberView,
     CalendarView,
     CreateBookingView,
     ManagedBookingCancelView,
@@ -23,6 +24,12 @@ urlpatterns = [
     path("schedule/", ScheduleDetailView.as_view(), name="schedule-detail"),
     path("calendars/", CalendarListView.as_view(), name="calendar-list"),
     path("calendars/<uuid:calendar_id>/", CalendarDetailView.as_view(), name="calendar-detail"),
+    path("calendars/<uuid:calendar_id>/members/", CalendarMemberView.as_view(), name="calendar-members"),
+    path(
+        "calendars/<uuid:calendar_id>/members/<str:user_id>/",
+        CalendarMemberView.as_view(),
+        name="calendar-member",
+    ),
     path("calendar/", CalendarView.as_view(), name="calendar"),
     path("calendar/upcoming/", UpcomingBookingsView.as_view(), name="calendar-upcoming"),
     path(

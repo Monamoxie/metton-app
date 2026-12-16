@@ -100,3 +100,14 @@ class CalendarLanguage(Enum):
     @classmethod
     def options(cls):
         return [(language.value, language.name) for language in cls]
+
+
+class CalendarAccessLevel(Enum):
+    """What a person listed on a team calendar may do there. EDIT includes VIEW."""
+
+    VIEW = "view"
+    EDIT = "edit"
+
+    @classmethod
+    def options(cls):
+        return [(level.value, level.name.title()) for level in cls]

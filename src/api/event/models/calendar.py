@@ -40,6 +40,9 @@ class Calendar(models.Model):
     buffer_before_minutes = models.PositiveSmallIntegerField(default=0)
     buffer_after_minutes = models.PositiveSmallIntegerField(default=0)
     is_default = models.BooleanField(default=False)
+    # Team calendars only. When true, workspace members don't see the calendar unless they
+    # are on its access list; workspace Owner and Admin always do, so it can't be locked out.
+    is_restricted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -53,6 +56,10 @@ class Calendar(models.Model):
                     | Q(kind=CalendarKind.TEAM.value, owner__isnull=True, workspace__isnull=False)
                 ),
                 name="calendar_kind_matches_owner",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_restricted=False) | Q(kind=CalendarKind.TEAM.value),
+                name="calendar_only_team_restricted",
             ),
             models.UniqueConstraint(
                 fields=["owner"],

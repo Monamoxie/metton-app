@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from rest_framework import serializers
 
 from core.message_bag import MessageBag
-from event.enums import CalendarKind, CalendarLanguage
-from event.models import Calendar
+from event.enums import CalendarAccessLevel, CalendarKind, CalendarLanguage
+from event.models import Calendar, CalendarMember
 
 
 def _validate_timezone(value: str) -> str:
@@ -40,6 +40,7 @@ class CalendarSerializer(serializers.ModelSerializer):
             "buffer_before_minutes",
             "buffer_after_minutes",
             "is_default",
+            "is_restricted",
             "created_at",
             "updated_at",
         ]
@@ -77,4 +78,23 @@ class CalendarUpdateSerializer(serializers.Serializer):
     language = serializers.ChoiceField(choices=CalendarLanguage.options(), required=False)
     buffer_before_minutes = _buffer_field(required=False)
     buffer_after_minutes = _buffer_field(required=False)
+    is_restricted = serializers.BooleanField(required=False)
     is_default = serializers.BooleanField(required=False)
+
+
+class CalendarMemberSerializer(serializers.ModelSerializer):
+    user_id = serializers.CharField(source="user.public_id", read_only=True)
+    name = serializers.CharField(source="user.name", read_only=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta:
+        model = CalendarMember
+        fields = ["user_id", "name", "email", "level"]
+        read_only_fields = fields
+
+
+class CalendarMemberWriteSerializer(serializers.Serializer):
+    user_id = serializers.CharField(
+        error_messages={"required": MessageBag.FIELD_IS_REQUIRED.format(field="user_id")}
+    )
+    level = serializers.ChoiceField(choices=CalendarAccessLevel.options())

@@ -1,36 +1,81 @@
-from event.enums import CalendarKind
-from event.models import Calendar
+from django.db.models import Q
+
+from event.enums import CalendarAccessLevel, CalendarKind
+from event.models import Calendar, CalendarMember
 from workspace.enums import WorkspaceRoleName
+from workspace.models import WorkspaceMembership
 from workspace.services import WorkspaceMembershipService
 
 
 class CalendarAccessService:
-    """Who may see and change a calendar. A personal calendar is for its owner alone. A team
-    calendar follows workspace roles: any member can see it, Owner/Admin/Manager can change
-    it. Per-calendar grants for team calendars come later (METTON-492)."""
+    """Who may see and change a calendar.
 
-    MANAGER_ROLES = {
-        WorkspaceRoleName.OWNER.value,
-        WorkspaceRoleName.ADMIN.value,
-        WorkspaceRoleName.MANAGER.value,
-    }
+    A personal calendar is for its owner alone. A team calendar combines two things:
+    - the workspace role: Owner and Admin always have full access; Manager can change an
+      open calendar; any member can view one that is not restricted;
+    - the calendar's own access list (CalendarMember): a listed person can view, or edit
+      when their level is EDIT, whatever their role. On a restricted calendar the list is
+      the only way in for everyone but Owner and Admin.
+    """
+
+    ADMIN_ROLES = {WorkspaceRoleName.OWNER.value, WorkspaceRoleName.ADMIN.value}
+    MANAGER_ROLES = ADMIN_ROLES | {WorkspaceRoleName.MANAGER.value}
+
+    @staticmethod
+    def _signed_in(user) -> bool:
+        return bool(getattr(user, "is_authenticated", False))
+
+    @staticmethod
+    def _listed_level(calendar: Calendar, user):
+        return (
+            CalendarMember.objects.filter(calendar=calendar, user=user)
+            .values_list("level", flat=True)
+            .first()
+        )
 
     @staticmethod
     def can_view(calendar: Calendar, user) -> bool:
-        if not getattr(user, "is_authenticated", False):
+        if not CalendarAccessService._signed_in(user):
             return False
         if calendar.kind == CalendarKind.PERSONAL.value:
             return calendar.owner_id == user.id
-        return WorkspaceMembershipService.is_member(calendar.workspace, user)
+        if WorkspaceMembershipService.has_any_role(
+            calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
+        ):
+            return True
+        if CalendarAccessService._listed_level(calendar, user):
+            return True
+        return not calendar.is_restricted and WorkspaceMembershipService.is_member(
+            calendar.workspace, user
+        )
 
     @staticmethod
     def can_manage(calendar: Calendar, user) -> bool:
-        if not getattr(user, "is_authenticated", False):
+        """Change the calendar's name, timezone, language, buffers or default."""
+        if not CalendarAccessService._signed_in(user):
             return False
         if calendar.kind == CalendarKind.PERSONAL.value:
             return calendar.owner_id == user.id
-        return WorkspaceMembershipService.has_any_role(
+        if WorkspaceMembershipService.has_any_role(
+            calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
+        ):
+            return True
+        if CalendarAccessService._listed_level(calendar, user) == CalendarAccessLevel.EDIT.value:
+            return True
+        return not calendar.is_restricted and WorkspaceMembershipService.has_any_role(
             calendar.workspace, user, CalendarAccessService.MANAGER_ROLES
+        )
+
+    @staticmethod
+    def can_manage_access(calendar: Calendar, user) -> bool:
+        """Change who is on the access list, or restrict the calendar. Owner and Admin only,
+        so an editor can't hand out access or lock the admins' view of their own calendar."""
+        return (
+            CalendarAccessService._signed_in(user)
+            and calendar.kind == CalendarKind.TEAM.value
+            and WorkspaceMembershipService.has_any_role(
+                calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
+            )
         )
 
     @staticmethod
@@ -41,11 +86,18 @@ class CalendarAccessService:
 
     @staticmethod
     def visible_to(user):
-        """Every calendar the user can see: their own plus those of workspaces they belong to."""
-        from django.db.models import Q
-
-        if not getattr(user, "is_authenticated", False):
+        """Every calendar the user can see, by the same rules as can_view."""
+        if not CalendarAccessService._signed_in(user):
             return Calendar.objects.none()
+        memberships = WorkspaceMembership.objects.filter(user=user)
+        admin_workspaces = memberships.filter(
+            role__name__in=CalendarAccessService.ADMIN_ROLES
+        ).values("workspace_id")
+        member_workspaces = memberships.values("workspace_id")
+        listed = CalendarMember.objects.filter(user=user).values("calendar_id")
         return Calendar.objects.filter(
-            Q(owner=user) | Q(workspace__memberships__user=user)
-        ).distinct()
+            Q(owner=user)
+            | Q(workspace_id__in=admin_workspaces)
+            | Q(workspace_id__in=member_workspaces, is_restricted=False)
+            | Q(pk__in=listed)
+        )

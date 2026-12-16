@@ -1,0 +1,94 @@
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.message_bag import MessageBag
+from event.enums import CalendarKind
+from event.exceptions import CalendarMemberNotFoundError, CalendarNotTeamError
+from event.serializers.calendar_serializer import (
+    CalendarMemberSerializer,
+    CalendarMemberWriteSerializer,
+)
+from event.services import CalendarAccessService, CalendarManagementService, CalendarMemberService
+from workspace.exceptions import MembershipNotFoundError
+
+
+class CalendarMemberView(APIView):
+    """
+    GET    /api/v1/event/calendars/<id>/members/          -> the access list (anyone who can see the calendar)
+    POST   /api/v1/event/calendars/<id>/members/          -> {user_id, level: view|edit}: add, or change level
+    DELETE /api/v1/event/calendars/<id>/members/<user_id>/ -> take someone off the list
+
+    Changing the list is for workspace Owner and Admin. The person must already be a
+    member of the calendar's workspace.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, calendar_id):
+        calendar = CalendarManagementService.get_for(request.user, calendar_id)
+        if not calendar:
+            return self._not_found("Calendar")
+        return Response(
+            {
+                "_message": MessageBag.DATA_RETURNED_SUCCESSFULLY,
+                "members": CalendarMemberSerializer(CalendarMemberService.list_for(calendar), many=True).data,
+            }
+        )
+
+    def post(self, request, calendar_id):
+        calendar = self._editable_calendar(request, calendar_id)
+        if isinstance(calendar, Response):
+            return calendar
+
+        serializer = CalendarMemberWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+        try:
+            member = CalendarMemberService.set_access(
+                calendar, serializer.validated_data["user_id"], serializer.validated_data["level"]
+            )
+        except CalendarNotTeamError:
+            return Response({"_message": MessageBag.CALENDAR_NOT_TEAM}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except MembershipNotFoundError:
+            return self._not_found("Workspace member")
+
+        return Response(
+            {
+                "_message": MessageBag.UPDATED_SUCCESSFULLY.format(data="Access"),
+                "member": CalendarMemberSerializer(member).data,
+            }
+        )
+
+    def delete(self, request, calendar_id, user_id):
+        calendar = self._editable_calendar(request, calendar_id)
+        if isinstance(calendar, Response):
+            return calendar
+        try:
+            CalendarMemberService.remove(calendar, user_id)
+        except CalendarMemberNotFoundError:
+            return self._not_found("Calendar member")
+        return Response({"_message": MessageBag.DELETED_SUCCESSFULLY.format(data="Access")})
+
+    def _editable_calendar(self, request, calendar_id):
+        """The calendar if the user may change its access list; else the Response to send back
+        (404 if they can't see it, 422 for a personal calendar, 403 if they can see it but not change who is on it)."""
+        calendar = CalendarManagementService.get_for(request.user, calendar_id)
+        if not calendar:
+            return self._not_found("Calendar")
+        if calendar.kind != CalendarKind.TEAM.value:
+            return Response(
+                {"_message": MessageBag.CALENDAR_NOT_TEAM}, status=status.HTTP_422_UNPROCESSABLE_ENTITY
+            )
+        if not CalendarAccessService.can_manage_access(calendar, request.user):
+            self.permission_denied(request)
+        return calendar
+
+    @staticmethod
+    def _not_found(what):
+        return Response(
+            {"_message": MessageBag.DATA_NOT_FOUND.format(data=what)},
+            status=status.HTTP_404_NOT_FOUND,
+        )

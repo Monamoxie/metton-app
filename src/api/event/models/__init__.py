@@ -1,4 +1,5 @@
 from .calendar import Calendar
+from .calendar_member import CalendarMember
 from .event import Event
 from .schedule import Schedule
 from .schedule_weekly_hours import ScheduleWeeklyHours
@@ -7,6 +8,7 @@ from .schedule_booking_rules import ScheduleBookingRules
 
 __all__ = [
     "Calendar",
+    "CalendarMember",
     "Event",
     "Schedule",
     "ScheduleWeeklyHours",

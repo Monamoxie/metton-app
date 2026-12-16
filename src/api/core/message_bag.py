@@ -40,6 +40,7 @@ class MessageBag:
     CALENDAR_DEFAULT_CANNOT_BE_DELETED = _(
         "The default calendar can't be deleted. Make another calendar the default first."
     )
+    CALENDAR_NOT_TEAM = _("Only team calendars have an access list or can be restricted.")
     GENERIC_SUCCESS_MESSAGE = _("Action completed successfully")
     ACTION_NOT_ALLOWED = _("You do not have permission to perform this action")
 

@@ -2805,3 +2805,140 @@ class CalendarEndpointTests(APITestCase):
         self.join(self.user, WorkspaceRoleName.MEMBER.value)
         team = CalendarModel.objects.create(name="Team", kind="team", workspace=self.workspace)
         self.assertEqual(self.client.patch(self.detail(team), {"buffer_after_minutes": 5}).status_code, 403)
+
+
+class CalendarAccessListTests(APITestCase):
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.admin = self.user_in("admin@example.com", WorkspaceRoleName.ADMIN.value)
+        self.manager = self.user_in("manager@example.com", WorkspaceRoleName.MANAGER.value)
+        self.member = self.user_in("member@example.com", WorkspaceRoleName.MEMBER.value)
+        self.outsider = User.objects.create_user(email="out@example.com", password="password123")
+        self.calendar = CalendarModel.objects.create(
+            name="Founders", kind="team", workspace=self.workspace
+        )
+        self.url = f"/api/v1/event/calendars/{self.calendar.public_id}/"
+
+    def user_in(self, email, role_name):
+        user = User.objects.create_user(email=email, password="password123")
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+        return user
+
+    def restrict(self):
+        self.calendar.is_restricted = True
+        self.calendar.save()
+
+    def test_open_calendar_keeps_role_rules(self):
+        self.assertTrue(CalendarAccessService.can_view(self.calendar, self.member))
+        self.assertFalse(CalendarAccessService.can_manage(self.calendar, self.member))
+        self.assertTrue(CalendarAccessService.can_manage(self.calendar, self.manager))
+
+    def test_listed_edit_level_lets_a_plain_member_change_the_calendar(self):
+        self.calendar.members.create(user=self.member, level="edit")
+        self.assertTrue(CalendarAccessService.can_manage(self.calendar, self.member))
+
+    def test_listed_view_level_does_not_allow_changes(self):
+        self.calendar.members.create(user=self.member, level="view")
+        self.assertFalse(CalendarAccessService.can_manage(self.calendar, self.member))
+
+    def test_restricted_calendar_hides_from_unlisted_members_and_managers(self):
+        self.restrict()
+        for user in (self.member, self.manager, self.outsider):
+            self.assertFalse(CalendarAccessService.can_view(self.calendar, user))
+            self.assertFalse(CalendarAccessService.can_manage(self.calendar, user))
+            self.assertNotIn(self.calendar, CalendarAccessService.visible_to(user))
+
+    def test_restricted_calendar_stays_open_to_admin_and_listed_people(self):
+        self.restrict()
+        self.calendar.members.create(user=self.member, level="view")
+        self.assertTrue(CalendarAccessService.can_view(self.calendar, self.admin))
+        self.assertTrue(CalendarAccessService.can_manage(self.calendar, self.admin))
+        self.assertTrue(CalendarAccessService.can_view(self.calendar, self.member))
+        for user in (self.admin, self.member):
+            self.assertIn(self.calendar, CalendarAccessService.visible_to(user))
+
+    def test_visible_to_agrees_with_can_view(self):
+        self.restrict()
+        self.calendar.members.create(user=self.manager, level="edit")
+        for user in (self.admin, self.manager, self.member, self.outsider):
+            self.assertEqual(
+                CalendarAccessService.can_view(self.calendar, user),
+                CalendarAccessService.visible_to(user).filter(pk=self.calendar.pk).exists(),
+            )
+
+    def test_admin_restricts_and_unrestricts_via_patch(self):
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(self.client.patch(self.url, {"is_restricted": True}).status_code, 200)
+        self.calendar.refresh_from_db()
+        self.assertTrue(self.calendar.is_restricted)
+        self.client.patch(self.url, {"is_restricted": False})
+        self.calendar.refresh_from_db()
+        self.assertFalse(self.calendar.is_restricted)
+
+    def test_manager_and_listed_editor_cannot_restrict(self):
+        self.calendar.members.create(user=self.member, level="edit")
+        for user in (self.manager, self.member):
+            self.client.force_authenticate(user=user)
+            self.assertEqual(self.client.patch(self.url, {"is_restricted": True}).status_code, 403)
+        self.calendar.refresh_from_db()
+        self.assertFalse(self.calendar.is_restricted)
+
+    def test_personal_calendar_cannot_be_restricted(self):
+        mine = CalendarModel.objects.create(name="Mine", owner=self.admin)
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(f"/api/v1/event/calendars/{mine.public_id}/", {"is_restricted": True})
+        self.assertEqual(response.status_code, 422)
+
+    def test_admin_manages_the_list(self):
+        self.client.force_authenticate(user=self.admin)
+        members_url = f"{self.url}members/"
+        added = self.client.post(members_url, {"user_id": self.member.public_id, "level": "view"})
+        self.assertEqual(added.status_code, 200)
+        self.client.post(members_url, {"user_id": self.member.public_id, "level": "edit"})
+        listed = self.client.get(members_url).json()["data"]["members"]
+        self.assertEqual([(m["email"], m["level"]) for m in listed], [("member@example.com", "edit")])
+        removed = self.client.delete(f"{members_url}{self.member.public_id}/")
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(self.client.delete(f"{members_url}{self.member.public_id}/").status_code, 404)
+
+    def test_only_workspace_members_can_be_listed(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            f"{self.url}members/", {"user_id": self.outsider.public_id, "level": "view"}
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(self.calendar.members.exists())
+
+    def test_bad_level_is_422(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(f"{self.url}members/", {"user_id": self.member.public_id, "level": "boss"})
+        self.assertEqual(response.status_code, 422)
+
+    def test_manager_and_listed_editor_cannot_change_the_list(self):
+        self.calendar.members.create(user=self.member, level="edit")
+        body = {"user_id": self.manager.public_id, "level": "view"}
+        for user in (self.manager, self.member):
+            self.client.force_authenticate(user=user)
+            self.assertEqual(self.client.post(f"{self.url}members/", body).status_code, 403)
+
+    def test_unlisted_person_on_a_restricted_calendar_gets_404_everywhere(self):
+        self.restrict()
+        self.client.force_authenticate(user=self.member)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.get(f"{self.url}members/").status_code, 404)
+        self.assertEqual(
+            self.client.post(f"{self.url}members/", {"user_id": self.member.public_id, "level": "edit"}).status_code,
+            404,
+        )
+
+    def test_personal_calendar_has_no_access_list(self):
+        mine = CalendarModel.objects.create(name="Mine", owner=self.admin)
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            f"/api/v1/event/calendars/{mine.public_id}/members/",
+            {"user_id": self.member.public_id, "level": "view"},
+        )
+        self.assertEqual(response.status_code, 422)

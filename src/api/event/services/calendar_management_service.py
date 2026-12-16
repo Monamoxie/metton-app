@@ -4,7 +4,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 
 from event.enums import CalendarKind
-from event.exceptions import CalendarDefaultError, CalendarWorkspaceError
+from event.exceptions import CalendarDefaultError, CalendarNotTeamError, CalendarWorkspaceError
 from event.models import Calendar
 from event.services.calendar_access_service import CalendarAccessService
 from workspace.models import Workspace
@@ -71,6 +71,11 @@ class CalendarManagementService:
         for field in ("name", *CalendarManagementService.SETTINGS):
             if field in fields:
                 setattr(calendar, field, fields[field])
+        if fields.get("is_restricted"):
+            if calendar.kind != CalendarKind.TEAM.value:
+                raise CalendarNotTeamError()
+        if "is_restricted" in fields:
+            calendar.is_restricted = fields["is_restricted"]
         if fields.get("is_default") and not calendar.is_default:
             Calendar.objects.filter(**CalendarManagementService._scope(calendar), is_default=True).update(
                 is_default=False
