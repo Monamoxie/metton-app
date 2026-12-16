@@ -41,6 +41,9 @@ class CalendarListView(APIView):
                 workspace_slug=data.get("workspace"),
                 timezone=data["timezone"],
                 is_default=data["is_default"],
+                language=data["language"],
+                buffer_before_minutes=data["buffer_before_minutes"],
+                buffer_after_minutes=data["buffer_after_minutes"],
             )
         except CalendarWorkspaceError:
             return Response(

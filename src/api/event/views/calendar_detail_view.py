@@ -13,7 +13,7 @@ from event.services import CalendarManagementService
 class CalendarDetailView(APIView):
     """
     GET    /api/v1/event/calendars/<id>/ -> one calendar the user can see
-    PATCH  /api/v1/event/calendars/<id>/ -> rename, change timezone, make default
+    PATCH  /api/v1/event/calendars/<id>/ -> rename, change timezone/language/buffers, make default
     DELETE /api/v1/event/calendars/<id>/ -> delete (the default one can't be deleted)
 
     A calendar the user can't see is a 404; one they can see but not change is a 403.

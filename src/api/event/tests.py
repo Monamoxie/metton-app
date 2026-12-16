@@ -2777,3 +2777,31 @@ class CalendarEndpointTests(APITestCase):
         self.assertEqual(self.client.delete(self.detail(team)).status_code, 403)
         team.refresh_from_db()
         self.assertEqual(team.name, "Team")
+
+    def test_settings_default_on_create_and_are_returned(self):
+        calendar = self.client.post(self.list_url, {"name": "W"}).json()["data"]["calendar"]
+        self.assertEqual(
+            (calendar["language"], calendar["buffer_before_minutes"], calendar["buffer_after_minutes"]),
+            ("en", 0, 0),
+        )
+
+    def test_settings_can_be_set_on_create_and_changed_later(self):
+        body = {"name": "W", "buffer_before_minutes": 10, "buffer_after_minutes": 15}
+        calendar = self.client.post(self.list_url, body).json()["data"]["calendar"]
+        self.assertEqual((calendar["buffer_before_minutes"], calendar["buffer_after_minutes"]), (10, 15))
+        url = f"{self.list_url}{calendar['id']}/"
+        response = self.client.patch(url, {"buffer_after_minutes": 30, "language": "en"})
+        self.assertEqual(response.status_code, 200)
+        saved = CalendarModel.objects.get(public_id=calendar["id"])
+        self.assertEqual((saved.buffer_before_minutes, saved.buffer_after_minutes), (10, 30))
+
+    def test_bad_settings_are_422(self):
+        calendar = CalendarModel.objects.create(name="W", owner=self.user)
+        for bad in ({"buffer_before_minutes": -1}, {"buffer_after_minutes": 241}, {"language": "xx"}):
+            self.assertEqual(self.client.patch(self.detail(calendar), bad).status_code, 422, bad)
+            self.assertEqual(self.client.post(self.list_url, {"name": "X", **bad}).status_code, 422, bad)
+
+    def test_member_cannot_change_team_calendar_settings(self):
+        self.join(self.user, WorkspaceRoleName.MEMBER.value)
+        team = CalendarModel.objects.create(name="Team", kind="team", workspace=self.workspace)
+        self.assertEqual(self.client.patch(self.detail(team), {"buffer_after_minutes": 5}).status_code, 403)

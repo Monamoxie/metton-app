@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import Q
 
 from core import settings
-from event.enums import CalendarKind
+from event.enums import CalendarKind, CalendarLanguage
 
 
 class Calendar(models.Model):
@@ -32,6 +32,13 @@ class Calendar(models.Model):
         related_name="calendars",
     )
     timezone = models.CharField(max_length=100, default="UTC")
+    language = models.CharField(
+        choices=CalendarLanguage.options(), default=CalendarLanguage.EN.value, max_length=5
+    )
+    # Gaps kept free around each booking on this calendar. Applied to availability once
+    # bookings attach to calendars (METTON-506); until then the schedule's buffers rule.
+    buffer_before_minutes = models.PositiveSmallIntegerField(default=0)
+    buffer_after_minutes = models.PositiveSmallIntegerField(default=0)
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -15,6 +15,8 @@ class CalendarManagementService:
     CalendarAccessService; this class keeps the rules about the calendars themselves,
     chiefly that there is at most one default per owner or workspace."""
 
+    SETTINGS = ("timezone", "language", "buffer_before_minutes", "buffer_after_minutes")
+
     @staticmethod
     def list_for(user) -> QuerySet:
         return CalendarAccessService.visible_to(user).select_related("workspace").order_by(
@@ -35,7 +37,9 @@ class CalendarManagementService:
         workspace_slug: Optional[str] = None,
         timezone: str = "UTC",
         is_default: bool = False,
+        **settings,
     ) -> Calendar:
+        """`settings` may carry language, buffer_before_minutes and buffer_after_minutes."""
         workspace = None
         if kind == CalendarKind.TEAM.value:
             workspace = Workspace.objects.filter(slug=workspace_slug).first()
@@ -56,14 +60,15 @@ class CalendarManagementService:
             workspace=workspace,
             timezone=timezone,
             is_default=is_default,
+            **{key: value for key, value in settings.items() if key in CalendarManagementService.SETTINGS},
         )
 
     @staticmethod
     @transaction.atomic
     def update(calendar: Calendar, **fields) -> Calendar:
-        """Rename, change timezone, or make this the default. A default can't be
+        """Rename, change settings (timezone, language, buffers), or make this the default. A default can't be
         un-defaulted directly: make another calendar the default instead."""
-        for field in ("name", "timezone"):
+        for field in ("name", *CalendarManagementService.SETTINGS):
             if field in fields:
                 setattr(calendar, field, fields[field])
         if fields.get("is_default") and not calendar.is_default:

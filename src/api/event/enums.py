@@ -89,3 +89,14 @@ class CalendarKind(Enum):
     @classmethod
     def options(cls):
         return [(kind.value, kind.name.title()) for kind in cls]
+
+
+class CalendarLanguage(Enum):
+    """Languages a calendar's booking page and emails can use. Only English has
+    translations so far; add a value here when a new one ships."""
+
+    EN = "en"
+
+    @classmethod
+    def options(cls):
+        return [(language.value, language.name) for language in cls]

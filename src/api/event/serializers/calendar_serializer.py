@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from rest_framework import serializers
 
 from core.message_bag import MessageBag
-from event.enums import CalendarKind
+from event.enums import CalendarKind, CalendarLanguage
 from event.models import Calendar
 
 
@@ -15,6 +15,13 @@ def _validate_timezone(value: str) -> str:
     return value
 
 
+MAX_BUFFER_MINUTES = 240
+
+
+def _buffer_field(**kwargs):
+    return serializers.IntegerField(min_value=0, max_value=MAX_BUFFER_MINUTES, **kwargs)
+
+
 class CalendarSerializer(serializers.ModelSerializer):
     """What the API returns for a calendar. `workspace` is the workspace slug, or null."""
 
@@ -23,7 +30,19 @@ class CalendarSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Calendar
-        fields = ["id", "name", "kind", "workspace", "timezone", "is_default", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "name",
+            "kind",
+            "workspace",
+            "timezone",
+            "language",
+            "buffer_before_minutes",
+            "buffer_after_minutes",
+            "is_default",
+            "created_at",
+            "updated_at",
+        ]
         read_only_fields = fields
 
 
@@ -35,6 +54,9 @@ class CalendarCreateSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=CalendarKind.options(), default=CalendarKind.PERSONAL.value)
     workspace = serializers.CharField(required=False, allow_blank=False, help_text="Workspace slug, for team calendars")
     timezone = serializers.CharField(max_length=100, default="UTC", validators=[_validate_timezone])
+    language = serializers.ChoiceField(choices=CalendarLanguage.options(), default=CalendarLanguage.EN.value)
+    buffer_before_minutes = _buffer_field(default=0)
+    buffer_after_minutes = _buffer_field(default=0)
     is_default = serializers.BooleanField(default=False)
 
     def validate(self, attrs):
@@ -52,4 +74,7 @@ class CalendarCreateSerializer(serializers.Serializer):
 class CalendarUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100, required=False)
     timezone = serializers.CharField(max_length=100, required=False, validators=[_validate_timezone])
+    language = serializers.ChoiceField(choices=CalendarLanguage.options(), required=False)
+    buffer_before_minutes = _buffer_field(required=False)
+    buffer_after_minutes = _buffer_field(required=False)
     is_default = serializers.BooleanField(required=False)
