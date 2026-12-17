@@ -2942,3 +2942,132 @@ class CalendarAccessListTests(APITestCase):
             {"user_id": self.member.public_id, "level": "view"},
         )
         self.assertEqual(response.status_code, 422)
+
+
+class CalendarTenancyTests(APITestCase):
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+
+    def _booking(self, user, **overrides):
+        fields = {
+            "user": user,
+            "title": "Call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": date(2030, 7, 1),
+            "start_time": time(9, 0),
+            "end_date": date(2030, 7, 1),
+            "end_time": time(9, 30),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def test_default_calendar_is_created_once_per_user(self):
+        first = CalendarModel.objects.default_for(self.host)
+        second = CalendarModel.objects.default_for(self.host)
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual((first.kind, first.owner, first.is_default), ("personal", self.host, True))
+        self.assertNotEqual(first.pk, CalendarModel.objects.default_for(self.other).pk)
+
+    def test_a_new_booking_lands_on_the_hosts_default_calendar(self):
+        booking = self._booking(self.host)
+        self.assertEqual(booking.calendar, CalendarModel.objects.default_for(self.host))
+        self.assertEqual(CalendarModel.objects.filter(owner=self.host).count(), 1)
+
+    def test_a_booking_can_be_placed_on_another_calendar(self):
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        self.assertEqual(self._booking(self.host, calendar=side).calendar, side)
+
+    def test_a_new_schedule_belongs_to_the_default_calendar(self):
+        schedule = ScheduleService.get_or_create_default_for_user(self.host)
+        self.assertEqual(schedule.calendar, CalendarModel.objects.default_for(self.host))
+
+    def test_booking_through_the_service_uses_the_default_calendar(self):
+        schedule = open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
+        booking = BookingService.create_booking(
+            self.host,
+            {
+                "title": "Intro",
+                "email": "guest@example.com",
+                "start_date": date(2030, 7, 2),
+                "start_time": time(9, 0),
+                "end_date": date(2030, 7, 2),
+                "end_time": time(9, 30),
+                "user_timezone": "UTC",
+                "repeat_type": "no",
+            },
+        )
+        self.assertEqual(booking.calendar.owner, self.host)
+        self.assertEqual(schedule.calendar, booking.calendar)
+
+    def test_calendar_with_bookings_cannot_be_deleted(self):
+        CalendarModel.objects.default_for(self.host)
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        self._booking(self.host, calendar=side)
+        self.client.force_authenticate(user=self.host)
+        response = self.client.delete(f"/api/v1/event/calendars/{side.public_id}/")
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(CalendarModel.objects.filter(pk=side.pk).exists())
+
+    def test_deleting_a_user_removes_their_calendars_and_bookings(self):
+        self._booking(self.host)
+        self.host.delete()
+        self.assertEqual(Event.objects.count(), 0)
+        self.assertFalse(CalendarModel.objects.filter(owner__email="host@example.com").exists())
+
+    def test_empty_calendar_can_still_be_deleted(self):
+        CalendarModel.objects.default_for(self.host)
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        self.client.force_authenticate(user=self.host)
+        self.assertEqual(self.client.delete(f"/api/v1/event/calendars/{side.public_id}/").status_code, 200)
+
+
+class CalendarBackfillMigrationTests(TransactionTestCase):
+    """Runs the real migration over rows written the way the old schema wrote them."""
+
+    before = [("event", "0010_bookings_and_schedules_on_calendars")]
+    after = [("event", "0011_backfill_default_calendars")]
+
+    def _migrate(self, targets):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(targets)
+        return executor.loader.project_state(targets).apps
+
+    def tearDown(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_existing_rows_move_onto_one_default_calendar_per_user(self):
+        old = self._migrate(self.before)
+        OldEvent, OldSchedule = old.get_model("event", "Event"), old.get_model("event", "Schedule")
+        # The real user model supplies the owners; only the event tables are rolled back
+        user = User.objects.create_user(email="legacy@example.com", password="password123")
+        idle = User.objects.create_user(email="idle@example.com", password="password123")
+        OldSchedule.objects.create(user_id=user.pk, is_default=True, timezone="Africa/Lagos")
+        for day in (1, 2):
+            OldEvent.objects.create(
+                user_id=user.pk,
+                start_date=date(2030, 7, day),
+                start_time=time(9, 0),
+                end_date=date(2030, 7, day),
+                end_time=time(9, 30),
+                timezone="UTC",
+                start_at=datetime(2030, 7, day, 9, 0, tzinfo=dt_timezone.utc),
+                end_at=datetime(2030, 7, day, 9, 30, tzinfo=dt_timezone.utc),
+            )
+
+        new = self._migrate(self.after)
+        Calendar = new.get_model("event", "Calendar")
+        calendar = Calendar.objects.get(owner_id=user.pk)
+        self.assertEqual((calendar.kind, calendar.is_default, calendar.timezone), ("personal", True, "Africa/Lagos"))
+        self.assertEqual(new.get_model("event", "Event").objects.filter(calendar=calendar).count(), 2)
+        self.assertEqual(new.get_model("event", "Schedule").objects.filter(calendar=calendar).count(), 1)
+        self.assertFalse(Calendar.objects.filter(owner_id=idle.pk).exists())

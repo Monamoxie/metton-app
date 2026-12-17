@@ -4,7 +4,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 
 from event.enums import CalendarKind
-from event.exceptions import CalendarDefaultError, CalendarNotTeamError, CalendarWorkspaceError
+from event.exceptions import CalendarDefaultError, CalendarInUseError, CalendarNotTeamError, CalendarWorkspaceError
 from event.models import Calendar
 from event.services.calendar_access_service import CalendarAccessService
 from workspace.enums import AuditAction
@@ -110,6 +110,8 @@ class CalendarManagementService:
     def delete(calendar: Calendar, actor=None) -> None:
         if calendar.is_default:
             raise CalendarDefaultError()
+        if calendar.bookings.exists():
+            raise CalendarInUseError()
         CalendarManagementService._audit(calendar, actor, AuditAction.CALENDAR_DELETED)
         calendar.delete()
 

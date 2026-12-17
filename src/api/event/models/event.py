@@ -10,6 +10,12 @@ class Event(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # The calendar this booking sits on; the host's default one unless said otherwise.
+    # RESTRICT: a calendar that still holds bookings can't be deleted from under them, but
+    # deleting the whole user (who owns both) still works.
+    calendar = models.ForeignKey(
+        "event.Calendar", on_delete=models.RESTRICT, related_name="bookings"
+    )
     title = models.CharField("title", blank=True, max_length=100)
     start_date = models.DateField("start_date", blank=False)
     start_time = models.TimeField("start_time", blank=False)
@@ -42,16 +48,23 @@ class Event(models.Model):
 
     class Meta:
         db_table = "dashboard_event"
-        indexes = [models.Index(fields=["user", "start_at"], name="event_user_start_at_idx")]
+        indexes = [
+            models.Index(fields=["user", "start_at"], name="event_user_start_at_idx"),
+            models.Index(fields=["calendar", "start_at"], name="event_calendar_start_at_idx"),
+        ]
 
     def save(self, *args, **kwargs):
+        if self.calendar_id is None:
+            from event.models.calendar import Calendar
+
+            self.calendar = Calendar.objects.default_for(self.user)
         self.start_at = local_to_utc(self.start_date, self.start_time, self.timezone)
         self.end_at = local_to_utc(
             self.end_date or self.start_date, self.end_time or self.start_time, self.timezone
         )
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
-            kwargs["update_fields"] = {*update_fields, "start_at", "end_at"}
+            kwargs["update_fields"] = {*update_fields, "start_at", "end_at", "calendar"}
         super().save(*args, **kwargs)
 
     def __str__(self):

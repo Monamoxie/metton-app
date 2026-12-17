@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
 from event.enums import CalendarKind
-from event.exceptions import CalendarDefaultError, CalendarNotTeamError
+from event.exceptions import CalendarDefaultError, CalendarInUseError, CalendarNotTeamError
 from event.policies import CanManageCalendar
 from event.services import CalendarAccessService
 from event.serializers.calendar_serializer import CalendarSerializer, CalendarUpdateSerializer
@@ -16,7 +16,7 @@ class CalendarDetailView(APIView):
     """
     GET    /api/v1/event/calendars/<id>/ -> one calendar the user can see
     PATCH  /api/v1/event/calendars/<id>/ -> rename, change timezone/language/buffers, make default
-    DELETE /api/v1/event/calendars/<id>/ -> delete (the default one can't be deleted)
+    DELETE /api/v1/event/calendars/<id>/ -> delete (not the default one, nor one that still has bookings)
 
     A calendar the user can't see is a 404; one they can see but not change is a 403.
     """
@@ -89,6 +89,11 @@ class CalendarDetailView(APIView):
         except CalendarDefaultError:
             return Response(
                 {"_message": MessageBag.CALENDAR_DEFAULT_CANNOT_BE_DELETED},
+                status=status.HTTP_409_CONFLICT,
+            )
+        except CalendarInUseError:
+            return Response(
+                {"_message": MessageBag.CALENDAR_IN_USE},
                 status=status.HTTP_409_CONFLICT,
             )
         return Response({"_message": MessageBag.DELETED_SUCCESSFULLY.format(data="Calendar")})

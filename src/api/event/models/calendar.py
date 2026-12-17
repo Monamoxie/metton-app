@@ -7,6 +7,18 @@ from core import settings
 from event.enums import CalendarKind, CalendarLanguage
 
 
+class CalendarManager(models.Manager):
+    def default_for(self, user) -> "Calendar":
+        """The user's default personal calendar, created on first use. Every user has one,
+        so a booking or schedule never has to exist without a calendar."""
+        calendar, _ = self.get_or_create(
+            owner=user,
+            is_default=True,
+            defaults={"name": "My calendar", "kind": CalendarKind.PERSONAL.value},
+        )
+        return calendar
+
+
 class Calendar(models.Model):
     """A named calendar. Personal ones have an owner; team ones belong to a workspace.
     Bookings and schedules attach to a calendar in later work (METTON-506); this model
@@ -45,6 +57,8 @@ class Calendar(models.Model):
     is_restricted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = CalendarManager()
 
     class Meta:
         db_table = "event_calendars"
