@@ -54,7 +54,7 @@
     "@chromatic-com/storybook": "^5.0.0",
     "@storybook/addon-links": "^10.6.10",
     "@storybook/addon-onboarding": "^10.6.10",
-    "@storybook/nextjs": "^10.6.10",
+    "@storybook/nextjs": "^11.0.5",
     "@storybook/react": "^10.6.10",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
