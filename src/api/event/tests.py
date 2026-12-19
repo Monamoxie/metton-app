@@ -3011,6 +3011,52 @@ class CalendarTenancyTests(APITestCase):
         self.assertEqual(response.status_code, 409)
         self.assertTrue(CalendarModel.objects.filter(pk=side.pk).exists())
 
+    def _two_calendars_with_a_booking_each(self):
+        main = CalendarModel.objects.default_for(self.host)
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        self._booking(self.host, title="On main")
+        self._booking(self.host, title="On side", calendar=side, start_time=time(11, 0), end_time=time(11, 30))
+        self.client.force_authenticate(user=self.host)
+        return main, side
+
+    def _titles(self, response):
+        self.assertEqual(response.status_code, 200, response.content)
+        return sorted(b["title"] for b in response.json()["data"]["bookings"])
+
+    def test_calendar_endpoint_filters_bookings_by_calendar(self):
+        main, side = self._two_calendars_with_a_booking_each()
+        window = {"start": "2030-06-30", "end": "2030-07-02"}
+        self.assertEqual(self._titles(self.client.get("/api/v1/event/calendar/", window)), ["On main", "On side"])
+        self.assertEqual(
+            self._titles(self.client.get("/api/v1/event/calendar/", {**window, "calendar": str(side.public_id)})),
+            ["On side"],
+        )
+        self.assertEqual(
+            self._titles(self.client.get("/api/v1/event/calendar/", {**window, "calendar": str(main.public_id)})),
+            ["On main"],
+        )
+
+    def test_upcoming_endpoint_filters_bookings_by_calendar(self):
+        main, side = self._two_calendars_with_a_booking_each()
+        Event.objects.update(start_date=date.today() + timedelta(days=3), end_date=date.today() + timedelta(days=3))
+        for booking in Event.objects.all():
+            booking.save()
+        url = "/api/v1/event/calendar/upcoming/"
+        self.assertEqual(self._titles(self.client.get(url)), ["On main", "On side"])
+        self.assertEqual(self._titles(self.client.get(url, {"calendar": str(side.public_id)})), ["On side"])
+
+    def test_calendar_filter_rejects_bad_and_unseen_calendars(self):
+        self._two_calendars_with_a_booking_each()
+        stranger = CalendarModel.objects.create(name="Theirs", owner=self.other)
+        window = {"start": "2030-06-30", "end": "2030-07-02"}
+        self.assertEqual(self.client.get("/api/v1/event/calendar/", {**window, "calendar": "nope"}).status_code, 422)
+        self.assertEqual(
+            self.client.get("/api/v1/event/calendar/", {**window, "calendar": str(stranger.public_id)}).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/event/calendar/upcoming/", {"calendar": str(stranger.public_id)}).status_code, 404
+        )
+
     def test_deleting_a_user_removes_their_calendars_and_bookings(self):
         self._booking(self.host)
         self.host.delete()

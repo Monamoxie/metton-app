@@ -8,6 +8,7 @@ import EventCard, {
   toWorkingHourEvents,
 } from "./EventCard";
 import * as EventService from "@/services/event-service";
+import * as CalendarService from "@/services/calendar-service";
 import { CalendarBooking } from "@/types/event";
 import { describeRepeat } from "./bookingDisplay";
 
@@ -22,6 +23,15 @@ vi.mock("@/services/event-service", async (importOriginal) => {
     cancelBooking: vi.fn(),
   };
 });
+
+vi.mock("@/services/calendar-service", () => ({
+  listCalendars: vi.fn().mockResolvedValue({
+    code: 200,
+    message: "",
+    errors: null,
+    data: { calendars: [] },
+  }),
+}));
 
 const booking: CalendarBooking = {
   id: "b1_20300108T1000",
@@ -549,5 +559,109 @@ describe("changing the view (METTON-410)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "List" }));
 
     expect((await screen.findAllByText(/No upcoming bookings/)).length).toBeGreaterThan(0);
+  });
+});
+
+
+describe("EventCard calendar switcher", () => {
+  const calendar = (id: string, name: string, extra: object = {}) => ({
+    id,
+    name,
+    kind: "personal",
+    workspace: null,
+    timezone: "UTC",
+    language: "en",
+    buffer_before_minutes: 0,
+    buffer_after_minutes: 0,
+    is_default: false,
+    is_restricted: false,
+    ...extra,
+  });
+  const main = calendar("cal-main", "My calendar", { is_default: true });
+  const side = calendar("cal-side", "Side gigs");
+  const team = calendar("cal-team", "Sales", { kind: "team", workspace: "acme" });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(okResponse({ bookings: [] }));
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [booking], unavailable: [], working_hours: [] })
+    );
+  });
+
+  const withCalendars = (list: object[]) =>
+    vi.mocked(CalendarService.listCalendars).mockResolvedValue(okResponse({ calendars: list }));
+
+  it("stays hidden when the user has only one calendar", async () => {
+    withCalendars([main]);
+    render(<EventCard />);
+    await screen.findAllByText("Intro call");
+    expect(screen.queryByTestId("calendar-switcher")).not.toBeInTheDocument();
+  });
+
+  it("starts on all calendars, without a calendar filter", async () => {
+    withCalendars([main, side]);
+    render(<EventCard />);
+    await screen.findByTestId("calendar-switcher");
+    expect(vi.mocked(EventService.getCalendar).mock.calls.every((call) => call[2] === undefined)).toBe(true);
+  });
+
+  it("reloads the bookings and the upcoming list for the calendar picked", async () => {
+    withCalendars([main, side, team]);
+    render(<EventCard />);
+    const switcher = await screen.findByTestId("calendar-switcher");
+
+    await userEvent.click(within(switcher).getByRole("combobox"));
+    expect(screen.getByRole("option", { name: "Sales · acme" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "Side gigs" }));
+
+    await waitFor(() =>
+      expect(EventService.getCalendar).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.any(String),
+        "cal-side"
+      )
+    );
+    expect(EventService.getUpcomingBookings).toHaveBeenLastCalledWith(50, "cal-side");
+    expect(window.localStorage.getItem("metton.events.calendar")).toBe("cal-side");
+  });
+
+  it("goes back to all calendars", async () => {
+    withCalendars([main, side]);
+    render(<EventCard />);
+    const switcher = await screen.findByTestId("calendar-switcher");
+    await userEvent.click(within(switcher).getByRole("combobox"));
+    await userEvent.click(screen.getByRole("option", { name: "Side gigs" }));
+    await userEvent.click(within(switcher).getByRole("combobox"));
+    await userEvent.click(screen.getByRole("option", { name: "All calendars" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(EventService.getCalendar).mock.lastCall?.[2]).toBeUndefined()
+    );
+    expect(EventService.getUpcomingBookings).toHaveBeenLastCalledWith(50, undefined);
+  });
+
+  it("restores the calendar chosen last time", async () => {
+    window.localStorage.setItem("metton.events.calendar", "cal-side");
+    withCalendars([main, side]);
+    render(<EventCard />);
+
+    await waitFor(() =>
+      expect(EventService.getCalendar).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.any(String),
+        "cal-side"
+      )
+    );
+  });
+
+  it("ignores a remembered calendar that is gone", async () => {
+    window.localStorage.setItem("metton.events.calendar", "cal-deleted");
+    withCalendars([main, side]);
+    render(<EventCard />);
+    await screen.findByTestId("calendar-switcher");
+    expect(vi.mocked(EventService.getCalendar).mock.calls.every((call) => call[2] === undefined)).toBe(true);
   });
 });

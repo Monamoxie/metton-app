@@ -7,11 +7,12 @@ import * as Utils from "@/utils/utils";
 // -- Fetch the current user's bookings and unavailable days for a date range --
 export const getCalendar = async (
   start: string, // "YYYY-MM-DD", inclusive
-  end: string // "YYYY-MM-DD", inclusive
+  end: string, // "YYYY-MM-DD", inclusive
+  calendarId?: string // only this calendar's bookings; omit for all of them
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get("/event/calendar/", {
-      params: { start, end },
+      params: { start, end, ...(calendarId ? { calendar: calendarId } : {}) },
       headers: Utils.getAuthApiHeader(),
     });
     return response.data;
@@ -136,10 +137,13 @@ export const cancelBooking = (bookingId: string) =>
   decideBooking(bookingId, "cancel");
 
 // -- The host's next bookings, one per booking, soonest first --
-export const getUpcomingBookings = async (limit = 10): Promise<ApiResponse> => {
+export const getUpcomingBookings = async (
+  limit = 10,
+  calendarId?: string
+): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get("/event/calendar/upcoming/", {
-      params: { limit },
+      params: { limit, ...(calendarId ? { calendar: calendarId } : {}) },
       headers: Utils.getAuthApiHeader(),
     });
     return response.data;

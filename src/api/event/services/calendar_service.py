@@ -20,7 +20,7 @@ class CalendarService:
     MAX_RANGE_DAYS = 366
 
     @staticmethod
-    def get_bookings(user: User, start_date: date, end_date: date) -> List[dict]:
+    def get_bookings(user: User, start_date: date, end_date: date, calendar=None) -> List[dict]:
         # Widen by a day each side: occurrence dates are in each booking's own timezone,
         # which can sit a day either side of the viewer's once converted
         range_start = start_date - timedelta(days=1)
@@ -28,7 +28,7 @@ class CalendarService:
 
         occurrences = []
         for booking in AvailabilityService.public_bookings_in_range(
-            user, range_start, range_end, include_pending=True
+            user, range_start, range_end, include_pending=True, calendar=calendar
         ):
             repeat_days = BookingInviteService.recurring_days(booking)
             is_recurring = bool(repeat_days)
@@ -63,7 +63,9 @@ class CalendarService:
         return sorted(occurrences, key=lambda occurrence: occurrence["start"])
 
     @classmethod
-    def get_upcoming(cls, user: User, limit: int = 10, now: datetime = None) -> List[dict]:
+    def get_upcoming(
+        cls, user: User, limit: int = 10, now: datetime = None, calendar=None
+    ) -> List[dict]:
         """The host's next bookings in date order: one entry per booking, its next
         occurrence that hasn't ended yet. Built on get_bookings so it can't disagree with
         what the calendar shows."""
@@ -72,7 +74,7 @@ class CalendarService:
         next_occurrence = {}
         # get_bookings is sorted by start, so the first sighting of a booking is its next one
         for occurrence in cls.get_bookings(
-            user, today, today + timedelta(days=cls.MAX_RANGE_DAYS)
+            user, today, today + timedelta(days=cls.MAX_RANGE_DAYS), calendar=calendar
         ):
             if occurrence["end"] <= now:
                 continue

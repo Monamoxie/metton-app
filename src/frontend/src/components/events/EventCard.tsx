@@ -1,5 +1,5 @@
 "use client";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
 import { Alert, Box } from "@mui/material";
 import dayjs from "dayjs";
@@ -7,11 +7,13 @@ import { DatesSetArg, EventInput } from "@fullcalendar/core";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import EventToolBar from "./EventToolBar";
+import CalendarSwitcher, { ALL_CALENDARS } from "./CalendarSwitcher";
+import * as CalendarService from "@/services/calendar-service";
 import EventCalendar from "./EventCalendar";
 import * as EventService from "@/services/event-service";
 import CalendarSlotMenu from "../CalendarSlotMenu";
 import EventManager from "./EventManager";
-import { CalendarBooking, CalendarData, SelectedSlot } from "@/types/event";
+import { Calendar, CalendarBooking, CalendarData, SelectedSlot } from "@/types/event";
 import BookingDetailsDialog from "./BookingDetailsDialog";
 import UpcomingBookingsPanel from "./UpcomingBookingsPanel";
 import BookingListView from "./BookingListView";
@@ -58,6 +60,8 @@ export function toWorkingHourEvents(
   }));
 }
 
+const SELECTED_CALENDAR_KEY = "metton.events.calendar";
+
 export default function EventCard() {
   const calendarRef = useRef<FullCalendar | null>(null);
 
@@ -88,6 +92,11 @@ export default function EventCard() {
   const [view, setView] = useState<EventsView>("calendar");
   const [upcoming, setUpcoming] = useState<CalendarBooking[]>([]);
   const [upcomingLoaded, setUpcomingLoaded] = useState(false);
+  const [calendars, setCalendars] = useState<Calendar[]>([]);
+  const [calendarId, setCalendarId] = useState(ALL_CALENDARS);
+  // The loaders run from FullCalendar's callbacks, so read the choice from a ref, not a
+  // closure that may be a render behind
+  const calendarIdRef = useRef(ALL_CALENDARS);
   // Ignores responses for a range the user has already navigated away from
   const latestRangeKey = useRef("");
   const currentRange = useRef<{ start: string; end: string } | null>(null);
@@ -107,10 +116,14 @@ export default function EventCard() {
 
   const loadRange = async ({ start, end }: { start: string; end: string }) => {
     currentRange.current = { start, end };
-    const rangeKey = `${start}_${end}`;
+    const rangeKey = `${start}_${end}_${calendarIdRef.current}`;
     latestRangeKey.current = rangeKey;
 
-    const response = await EventService.getCalendar(start, end);
+    const response = await EventService.getCalendar(
+      start,
+      end,
+      calendarIdRef.current || undefined
+    );
     if (latestRangeKey.current !== rangeKey) return;
 
     if (response.code !== 200) {
@@ -133,12 +146,44 @@ export default function EventCard() {
   };
 
   const loadUpcoming = async () => {
-    const response = await EventService.getUpcomingBookings(50);
+    const asked = calendarIdRef.current;
+    const response = await EventService.getUpcomingBookings(50, asked || undefined);
+    // The user may have switched calendars while this was loading
+    if (asked !== calendarIdRef.current) return;
     if (response.code === 200) {
       setUpcoming((response.data as { bookings: CalendarBooking[] }).bookings);
     }
     setUpcomingLoaded(true);
   };
+
+  const switchCalendar = (id: string) => {
+    calendarIdRef.current = id;
+    setCalendarId(id);
+    window.localStorage.setItem(SELECTED_CALENDAR_KEY, id);
+    // Same dates, other calendar: reload what is on screen
+    if (currentRange.current) {
+      loadRange(currentRange.current);
+      loadUpcoming();
+    }
+  };
+
+  // Load the user's calendars once, and restore their last choice if it still exists
+  useEffect(() => {
+    let cancelled = false;
+    CalendarService.listCalendars().then((response) => {
+      if (cancelled || response.code !== 200) return;
+      const list = (response.data as { calendars: Calendar[] }).calendars;
+      setCalendars(list);
+      const saved = window.localStorage.getItem(SELECTED_CALENDAR_KEY) ?? ALL_CALENDARS;
+      if (saved !== calendarIdRef.current && list.some((c) => c.id === saved)) {
+        switchCalendar(saved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Jump the calendar to a booking's week and open its details. The dialog takes the
   // booking from the list, so it doesn't wait for that week to load.
@@ -275,6 +320,15 @@ export default function EventCard() {
 
   return (
     <Box>
+      {calendars.length > 1 && (
+        <Box sx={{ mb: 2 }}>
+          <CalendarSwitcher
+            calendars={calendars}
+            value={calendarId}
+            onChange={switchCalendar}
+          />
+        </Box>
+      )}
       <EventToolBar
         calendarRef={calendarRef}
         showPast={showPast}

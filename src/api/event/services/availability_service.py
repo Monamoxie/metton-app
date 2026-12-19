@@ -172,13 +172,14 @@ class AvailabilityService:
 
     @staticmethod
     def public_bookings_in_range(
-        user: User, start_date, end_date, include_pending: bool = False
+        user: User, start_date, end_date, include_pending: bool = False, calendar=None
     ) -> QuerySet:
         """The user's PUBLIC bookings with an occurrence that may start within [start_date,
         end_date] - one-offs starting in range, plus repeating bookings that started before
         it but are still running. Expand with BookingOccurrenceService for exact dates.
         Declined bookings are never returned; pending ones only when asked, since they
-        don't block a slot until the host accepts them."""
+        don't block a slot until the host accepts them. With `calendar`, only the bookings
+        sitting on that calendar."""
         statuses = [BookingStatus.CONFIRMED.value]
         if include_pending:
             statuses.append(BookingStatus.PENDING.value)
@@ -189,7 +190,7 @@ class AvailabilityService:
         window_start = datetime.combine(start_date - timedelta(days=1), time.min, tzinfo=pytz.UTC)
         window_end = datetime.combine(end_date + timedelta(days=2), time.min, tzinfo=pytz.UTC)
 
-        return Event.objects.filter(
+        bookings = Event.objects.filter(
             Q(start_at__gte=window_start, start_at__lt=window_end)
             | (
                 Q(start_date__lte=end_date, end_recur__gte=start_date)
@@ -199,6 +200,7 @@ class AvailabilityService:
             type=EventTypes.PUBLIC.value,
             status__in=statuses,
         )
+        return bookings.filter(calendar=calendar) if calendar is not None else bookings
 
     @classmethod
     def _existing_bookings_in_utc(
