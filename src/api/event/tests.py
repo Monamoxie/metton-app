@@ -3117,3 +3117,140 @@ class CalendarBackfillMigrationTests(TransactionTestCase):
         self.assertEqual(new.get_model("event", "Event").objects.filter(calendar=calendar).count(), 2)
         self.assertEqual(new.get_model("event", "Schedule").objects.filter(calendar=calendar).count(), 1)
         self.assertFalse(Calendar.objects.filter(owner_id=idle.pk).exists())
+
+
+class BookingSearchTests(APITestCase):
+    url = "/api/v1/event/search/"
+
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.host = self.user_in("host@example.com", WorkspaceRoleName.MEMBER.value)
+        self.colleague = self.user_in("colleague@example.com", WorkspaceRoleName.MEMBER.value)
+        self.outsider = User.objects.create_user(email="out@example.com", password="password123")
+        self.personal = CalendarModel.objects.default_for(self.host)
+        self.team = CalendarModel.objects.create(name="Sales", kind="team", workspace=self.workspace)
+
+    def user_in(self, email, role_name):
+        user = User.objects.create_user(email=email, password="password123")
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+        return user
+
+    def booking(self, user, calendar=None, day=1, **overrides):
+        fields = {
+            "user": user,
+            "title": "Strategy call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": date(2030, 7, day),
+            "start_time": time(9, 0),
+            "end_date": date(2030, 7, day),
+            "end_time": time(9, 30),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+        }
+        if calendar is not None:
+            fields["calendar"] = calendar
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def search(self, user, **params):
+        self.client.force_authenticate(user)
+        return self.client.get(self.url, params)
+
+    def titles(self, response):
+        return [item["title"] for item in response.json()["data"]["bookings"]]
+
+    def test_requires_sign_in(self):
+        self.assertEqual(self.client.get(self.url, {"q": "call"}).status_code, 401)
+
+    def test_finds_by_title_note_and_guest_email_ignoring_case(self):
+        self.booking(self.host, title="Roadmap review", day=1)
+        self.booking(self.host, title="Intro", note="Bring the BUDGET sheet", day=2)
+        self.booking(self.host, title="Chat", attendees="Pat@Client.io", day=3)
+        self.assertEqual(self.titles(self.search(self.host, q="roadmap")), ["Roadmap review"])
+        self.assertEqual(self.titles(self.search(self.host, q="budget")), ["Intro"])
+        self.assertEqual(self.titles(self.search(self.host, q="client.io")), ["Chat"])
+
+    def test_searches_every_visible_calendar_newest_first(self):
+        self.booking(self.host, self.personal, day=1, title="Call A")
+        self.booking(self.colleague, self.team, day=5, title="Call B")
+        response = self.search(self.host, q="call")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.titles(response), ["Call B", "Call A"])
+        data = response.json()["data"]
+        self.assertEqual(data["total"], 2)
+        first = data["bookings"][0]
+        self.assertEqual(first["host"], self.colleague.name)
+        self.assertEqual(
+            first["calendar"],
+            {"id": str(self.team.public_id), "name": "Sales", "kind": "team", "workspace": "acme"},
+        )
+
+    def test_never_returns_bookings_from_calendars_the_user_cannot_see(self):
+        self.booking(self.host, self.personal, title="Private call")
+        self.assertEqual(self.titles(self.search(self.colleague, q="call")), [])
+        self.assertEqual(self.titles(self.search(self.outsider, q="call")), [])
+        self.assertEqual(self.search(self.host, q="call").json()["data"]["total"], 1)
+
+    def test_restricted_team_calendar_only_shows_to_listed_people(self):
+        self.team.is_restricted = True
+        self.team.save()
+        self.booking(self.colleague, self.team, title="Board call")
+        self.assertEqual(self.titles(self.search(self.host, q="board")), [])
+        self.team.members.create(user=self.host, level="view")
+        self.assertEqual(self.titles(self.search(self.host, q="board")), ["Board call"])
+
+    def test_calendar_filter_narrows_and_can_be_repeated(self):
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        self.booking(self.host, self.personal, day=1, title="Call personal")
+        self.booking(self.host, side, day=2, title="Call side")
+        self.booking(self.colleague, self.team, day=3, title="Call team")
+        only_side = self.search(self.host, q="call", calendar=str(side.public_id))
+        self.assertEqual(self.titles(only_side), ["Call side"])
+        self.client.force_authenticate(self.host)
+        two = self.client.get(
+            f"{self.url}?q=call&calendar={side.public_id}&calendar={self.team.public_id}"
+        )
+        self.assertEqual(self.titles(two), ["Call team", "Call side"])
+
+    def test_calendar_filter_errors(self):
+        self.assertEqual(self.search(self.host, q="call", calendar="nope").status_code, 422)
+        stranger = CalendarModel.objects.default_for(self.outsider)
+        self.assertEqual(
+            self.search(self.host, q="call", calendar=str(stranger.public_id)).status_code, 404
+        )
+
+    def test_status_filter_and_validation(self):
+        self.booking(self.host, day=1, title="Call ok")
+        self.booking(self.host, day=2, title="Call later", status=BookingStatus.PENDING.value)
+        self.assertEqual(self.titles(self.search(self.host, q="call", status="pending")), ["Call later"])
+        self.assertEqual(self.search(self.host, q="call", status="bogus").status_code, 422)
+
+    def test_query_and_paging_are_validated(self):
+        for params in (
+            {},
+            {"q": "a"},
+            {"q": "x" * 101},
+            {"q": "call", "limit": 0},
+            {"q": "call", "limit": 51},
+            {"q": "call", "limit": "ten"},
+            {"q": "call", "offset": -1},
+        ):
+            self.assertEqual(self.search(self.host, **params).status_code, 422, params)
+
+    def test_paging(self):
+        for day in range(1, 6):
+            self.booking(self.host, day=day, title=f"Call {day}")
+        first = self.search(self.host, q="call", limit=2).json()["data"]
+        second = self.search(self.host, q="call", limit=2, offset=2).json()["data"]
+        self.assertEqual(first["total"], 5)
+        self.assertEqual([b["title"] for b in first["bookings"]], ["Call 5", "Call 4"])
+        self.assertEqual([b["title"] for b in second["bookings"]], ["Call 3", "Call 2"])
+
+    def test_percent_and_underscore_are_matched_literally(self):
+        self.booking(self.host, day=1, title="100% done")
+        self.booking(self.host, day=2, title="Plain")
+        self.assertEqual(self.titles(self.search(self.host, q="100%")), ["100% done"])
+        self.assertEqual(self.titles(self.search(self.host, q="__")), [])

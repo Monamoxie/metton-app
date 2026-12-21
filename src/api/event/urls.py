@@ -3,6 +3,7 @@ from django.urls import path
 from event.views import (
     BookingCancelView,
     BookingDecisionView,
+    BookingSearchView,
     BookingView,
     CalendarDetailView,
     CalendarListView,
@@ -30,6 +31,7 @@ urlpatterns = [
         CalendarMemberView.as_view(),
         name="calendar-member",
     ),
+    path("search/", BookingSearchView.as_view(), name="booking-search"),
     path("calendar/", CalendarView.as_view(), name="calendar"),
     path("calendar/upcoming/", UpcomingBookingsView.as_view(), name="calendar-upcoming"),
     path(
