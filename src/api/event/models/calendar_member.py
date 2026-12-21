@@ -6,8 +6,9 @@ from event.models.calendar import Calendar
 
 
 class CalendarMember(models.Model):
-    """One entry in a team calendar's access list: this person may view or edit it,
-    whatever their workspace role says. Personal calendars have no list."""
+    """One entry in a calendar's access list: this person may view or edit it. On a team
+    calendar that applies whatever their workspace role says; on a personal calendar it is
+    how the owner lends it out (an assistant, say)."""
 
     calendar = models.ForeignKey(Calendar, on_delete=models.CASCADE, related_name="members")
     user = models.ForeignKey(

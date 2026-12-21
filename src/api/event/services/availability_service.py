@@ -178,8 +178,9 @@ class AvailabilityService:
         end_date] - one-offs starting in range, plus repeating bookings that started before
         it but are still running. Expand with BookingOccurrenceService for exact dates.
         Declined bookings are never returned; pending ones only when asked, since they
-        don't block a slot until the host accepts them. With `calendar`, only the bookings
-        sitting on that calendar."""
+        don't block a slot until the host accepts them. With `calendar`, the bookings sitting
+        on that calendar instead, whoever hosts them: the caller has already checked the
+        user may see it, and a lent or team calendar holds other people's bookings."""
         statuses = [BookingStatus.CONFIRMED.value]
         if include_pending:
             statuses.append(BookingStatus.PENDING.value)
@@ -196,11 +197,12 @@ class AvailabilityService:
                 Q(start_date__lte=end_date, end_recur__gte=start_date)
                 & ~Q(frequency="")
             ),
-            user=user,
             type=EventTypes.PUBLIC.value,
             status__in=statuses,
         )
-        return bookings.filter(calendar=calendar) if calendar is not None else bookings
+        if calendar is not None:
+            return bookings.filter(calendar=calendar)
+        return bookings.filter(user=user)
 
     @classmethod
     def _existing_bookings_in_utc(

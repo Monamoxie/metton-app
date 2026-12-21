@@ -12,6 +12,8 @@ from .invalid_booking_link_error import InvalidBookingLinkError
 from .calendar_default_error import CalendarDefaultError
 from .calendar_workspace_error import CalendarWorkspaceError
 from .calendar_not_team_error import CalendarNotTeamError
+from .calendar_user_not_found_error import CalendarUserNotFoundError
+from .calendar_owner_access_error import CalendarOwnerAccessError
 from .calendar_member_not_found_error import CalendarMemberNotFoundError
 from .calendar_in_use_error import CalendarInUseError
 
@@ -32,4 +34,6 @@ __all__ = [
     "CalendarNotTeamError",
     "CalendarMemberNotFoundError",
     "CalendarInUseError",
+    "CalendarUserNotFoundError",
+    "CalendarOwnerAccessError",
 ]

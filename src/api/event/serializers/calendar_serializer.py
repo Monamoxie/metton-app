@@ -27,6 +27,14 @@ class CalendarSerializer(serializers.ModelSerializer):
 
     id = serializers.UUIDField(source="public_id", read_only=True)
     workspace = serializers.SlugRelatedField(slug_field="slug", read_only=True)
+    owner = serializers.SerializerMethodField()
+
+    def get_owner(self, calendar):
+        """Who a personal calendar belongs to (null for a team's), so someone lent a
+        calendar can tell it from their own."""
+        if calendar.owner is None:
+            return None
+        return {"id": calendar.owner.public_id, "name": calendar.owner.name}
 
     class Meta:
         model = Calendar
@@ -35,6 +43,7 @@ class CalendarSerializer(serializers.ModelSerializer):
             "name",
             "kind",
             "workspace",
+            "owner",
             "timezone",
             "language",
             "buffer_before_minutes",

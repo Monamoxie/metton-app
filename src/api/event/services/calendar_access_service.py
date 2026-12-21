@@ -11,7 +11,8 @@ from workspace.services import WorkspaceMembershipService
 class CalendarAccessService:
     """Who may see and change a calendar.
 
-    A personal calendar is for its owner alone. A team calendar combines two things:
+    A personal calendar is its owner's; they may lend it to others through the access list
+    (an executive's assistant, say) as viewers or editors. A team calendar combines two things:
     - the workspace role: Owner and Admin always have full access; Manager can change an
       open calendar; any member can view one that is not restricted;
     - the calendar's own access list (CalendarMember): a listed person can view, or edit
@@ -39,7 +40,9 @@ class CalendarAccessService:
         if not CalendarAccessService._signed_in(user):
             return False
         if calendar.kind == CalendarKind.PERSONAL.value:
-            return calendar.owner_id == user.id
+            return calendar.owner_id == user.id or bool(
+                CalendarAccessService._listed_level(calendar, user)
+            )
         if WorkspaceMembershipService.has_any_role(
             calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
         ):
@@ -56,7 +59,11 @@ class CalendarAccessService:
         if not CalendarAccessService._signed_in(user):
             return False
         if calendar.kind == CalendarKind.PERSONAL.value:
-            return calendar.owner_id == user.id
+            return (
+                calendar.owner_id == user.id
+                or CalendarAccessService._listed_level(calendar, user)
+                == CalendarAccessLevel.EDIT.value
+            )
         if WorkspaceMembershipService.has_any_role(
             calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
         ):
@@ -69,15 +76,24 @@ class CalendarAccessService:
 
     @staticmethod
     def can_manage_access(calendar: Calendar, user) -> bool:
-        """Change who is on the access list, or restrict the calendar. Owner and Admin only,
-        so an editor can't hand out access or lock the admins' view of their own calendar."""
-        return (
-            CalendarAccessService._signed_in(user)
-            and calendar.kind == CalendarKind.TEAM.value
-            and WorkspaceMembershipService.has_any_role(
-                calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
-            )
+        """Change who is on the access list, or restrict the calendar. The owner of a
+        personal calendar; Owner and Admin of a team's. Never a delegate or editor, so
+        nobody can hand out access they were only lent."""
+        if not CalendarAccessService._signed_in(user):
+            return False
+        if calendar.kind == CalendarKind.PERSONAL.value:
+            return calendar.owner_id == user.id
+        return WorkspaceMembershipService.has_any_role(
+            calendar.workspace, user, CalendarAccessService.ADMIN_ROLES
         )
+
+    @staticmethod
+    def can_administer(calendar: Calendar, user) -> bool:
+        """Delete the calendar or make it the default. On a personal calendar that stays
+        with the owner, even when an assistant may edit it; on a team's it is can_manage."""
+        if calendar.kind == CalendarKind.PERSONAL.value:
+            return CalendarAccessService._signed_in(user) and calendar.owner_id == user.id
+        return CalendarAccessService.can_manage(calendar, user)
 
     @staticmethod
     def can_create_team_calendar(workspace, user) -> bool:

@@ -1,11 +1,16 @@
 from django.db.models import QuerySet
 
 from event.enums import CalendarKind
-from event.exceptions import CalendarMemberNotFoundError, CalendarNotTeamError
+from event.exceptions import (
+    CalendarMemberNotFoundError,
+    CalendarOwnerAccessError,
+    CalendarUserNotFoundError,
+)
 from django.db import transaction
 
 from event.models import Calendar, CalendarMember
 from workspace.enums import AuditAction
+from identity.models.user import User
 from workspace.services import AuditService, WorkspaceMembershipService
 
 
@@ -21,23 +26,24 @@ class CalendarMemberService:
     @transaction.atomic
     def set_access(calendar: Calendar, user_public_id: str, level: str, actor=None) -> CalendarMember:
         """Add the person, or change their level if they are already listed.
-        Raises MembershipNotFoundError if they are not in the workspace."""
-        if calendar.kind != CalendarKind.TEAM.value:
-            raise CalendarNotTeamError()
-        membership = WorkspaceMembershipService.get_by_user_public_id(
-            calendar.workspace, user_public_id
-        )
+        A team calendar's list takes workspace members only (MembershipNotFoundError
+        otherwise). A personal calendar can be lent to anyone with an account
+        (CalendarUserNotFoundError otherwise), but not to its own owner."""
+        if calendar.kind == CalendarKind.TEAM.value:
+            user = WorkspaceMembershipService.get_by_user_public_id(
+                calendar.workspace, user_public_id
+            ).user
+        else:
+            user = User.objects.filter(public_id=user_public_id).first()
+            if user is None:
+                raise CalendarUserNotFoundError()
+            if user.pk == calendar.owner_id:
+                raise CalendarOwnerAccessError()
         member, _ = CalendarMember.objects.update_or_create(
-            calendar=calendar, user=membership.user, defaults={"level": level}
+            calendar=calendar, user=user, defaults={"level": level}
         )
-        AuditService.record(
-            calendar.workspace,
-            actor,
-            AuditAction.CALENDAR_ACCESS_GRANTED,
-            target=calendar,
-            target_label=calendar.name,
-            person=membership.user.email,
-            level=level,
+        CalendarMemberService._audit(
+            calendar, actor, AuditAction.CALENDAR_ACCESS_GRANTED, person=user.email, level=level
         )
         return member
 
@@ -52,11 +58,14 @@ class CalendarMemberService:
         if member is None:
             raise CalendarMemberNotFoundError()
         member.delete()
-        AuditService.record(
-            calendar.workspace,
-            actor,
-            AuditAction.CALENDAR_ACCESS_REVOKED,
-            target=calendar,
-            target_label=calendar.name,
-            person=member.user.email,
+        CalendarMemberService._audit(
+            calendar, actor, AuditAction.CALENDAR_ACCESS_REVOKED, person=member.user.email
         )
+
+    @staticmethod
+    def _audit(calendar: Calendar, actor, action: AuditAction, **metadata) -> None:
+        """Personal calendars have no workspace to report to, so only team ones are logged."""
+        if calendar.workspace_id:
+            AuditService.record(
+                calendar.workspace, actor, action, target=calendar, target_label=calendar.name, **metadata
+            )

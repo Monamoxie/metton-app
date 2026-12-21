@@ -4,8 +4,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.enums import CalendarKind
-from event.exceptions import CalendarMemberNotFoundError, CalendarNotTeamError
+from event.exceptions import (
+    CalendarMemberNotFoundError,
+    CalendarOwnerAccessError,
+    CalendarUserNotFoundError,
+)
 from event.serializers.calendar_serializer import (
     CalendarMemberSerializer,
     CalendarMemberWriteSerializer,
@@ -20,8 +23,10 @@ class CalendarMemberView(APIView):
     POST   /api/v1/event/calendars/<id>/members/          -> {user_id, level: view|edit}: add, or change level
     DELETE /api/v1/event/calendars/<id>/members/<user_id>/ -> take someone off the list
 
-    Changing the list is for workspace Owner and Admin. The person must already be a
-    member of the calendar's workspace.
+    Changing the list is for the owner of a personal calendar, or workspace Owner and
+    Admin for a team's. On a team calendar the person must already be a member of its
+    workspace; a personal calendar can be lent to anyone with an account (404 if the id
+    is unknown, 422 for the owner themself).
     """
 
     permission_classes = [IsAuthenticated]
@@ -53,10 +58,15 @@ class CalendarMemberView(APIView):
                 serializer.validated_data["level"],
                 actor=request.user,
             )
-        except CalendarNotTeamError:
-            return Response({"_message": MessageBag.CALENDAR_NOT_TEAM}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except CalendarOwnerAccessError:
+            return Response(
+                {"_message": MessageBag.CALENDAR_OWNER_ALREADY_HAS_ACCESS},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         except MembershipNotFoundError:
             return self._not_found("Workspace member")
+        except CalendarUserNotFoundError:
+            return self._not_found("User")
 
         return Response(
             {
@@ -77,14 +87,10 @@ class CalendarMemberView(APIView):
 
     def _editable_calendar(self, request, calendar_id):
         """The calendar if the user may change its access list; else the Response to send back
-        (404 if they can't see it, 422 for a personal calendar, 403 if they can see it but not change who is on it)."""
+        (404 if they can't see it, 403 if they can see it but not change who is on it)."""
         calendar = CalendarManagementService.get_for(request.user, calendar_id)
         if not calendar:
             return self._not_found("Calendar")
-        if calendar.kind != CalendarKind.TEAM.value:
-            return Response(
-                {"_message": MessageBag.CALENDAR_NOT_TEAM}, status=status.HTTP_422_UNPROCESSABLE_ENTITY
-            )
         if not CalendarAccessService.can_manage_access(calendar, request.user):
             self.permission_denied(request)
         return calendar

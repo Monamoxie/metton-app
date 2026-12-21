@@ -2935,15 +2935,6 @@ class CalendarAccessListTests(APITestCase):
             404,
         )
 
-    def test_personal_calendar_has_no_access_list(self):
-        mine = CalendarModel.objects.create(name="Mine", owner=self.admin)
-        self.client.force_authenticate(user=self.admin)
-        response = self.client.post(
-            f"/api/v1/event/calendars/{mine.public_id}/members/",
-            {"user_id": self.member.public_id, "level": "view"},
-        )
-        self.assertEqual(response.status_code, 422)
-
 
 class CalendarTenancyTests(APITestCase):
     def setUp(self):
@@ -3408,3 +3399,129 @@ class TeamAvailabilityTests(APITestCase):
         self.assertEqual(self.get(self.ann, start="soon").status_code, 422)
         self.assertEqual(self.get(self.ann, start="2030-07-05", end="2030-07-01").status_code, 422)
         self.assertEqual(self.get(self.ann, start="2030-01-01", end="2032-01-01").status_code, 422)
+
+
+class CalendarDelegationTests(APITestCase):
+    """A personal calendar lent to an assistant."""
+
+    def setUp(self):
+        self.boss = User.objects.create_user(email="boss@example.com", password="password123", name="Boss")
+        self.assistant = User.objects.create_user(email="pa@example.com", password="password123", name="Assistant")
+        self.stranger = User.objects.create_user(email="stranger@example.com", password="password123")
+        self.calendar = CalendarModel.objects.default_for(self.boss)
+        self.url = f"/api/v1/event/calendars/{self.calendar.public_id}/"
+        self.booking = Event.objects.create(
+            user=self.boss,
+            title="Board prep",
+            type=EventTypes.PUBLIC.value,
+            start_date=date(2030, 7, 1),
+            start_time=time(9, 0),
+            end_date=date(2030, 7, 1),
+            end_time=time(10, 0),
+            timezone="UTC",
+            attendees="cfo@example.com",
+        )
+
+    def delegate(self, level="view", user=None):
+        self.client.force_authenticate(self.boss)
+        return self.client.post(
+            f"{self.url}members/", {"user_id": (user or self.assistant).public_id, "level": level}
+        )
+
+    def as_user(self, user):
+        self.client.force_authenticate(user)
+        return self.client
+
+    def test_owner_lends_the_calendar_and_takes_it_back(self):
+        self.assertEqual(self.delegate("edit").status_code, 200)
+        self.assertTrue(CalendarAccessService.can_view(self.calendar, self.assistant))
+        listed = self.client.get(f"{self.url}members/").json()["data"]["members"]
+        self.assertEqual([m["level"] for m in listed], ["edit"])
+        response = self.client.delete(f"{self.url}members/{self.assistant.public_id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(CalendarAccessService.can_view(self.calendar, self.assistant))
+
+    def test_without_delegation_the_calendar_is_invisible(self):
+        client = self.as_user(self.assistant)
+        self.assertEqual(client.get(self.url).status_code, 404)
+        self.assertNotIn(self.calendar, CalendarAccessService.visible_to(self.assistant))
+
+    def test_a_viewer_sees_the_calendar_and_its_bookings_but_changes_nothing(self):
+        self.delegate("view")
+        client = self.as_user(self.assistant)
+        detail = client.get(self.url).json()["data"]["calendar"]
+        self.assertEqual(detail["owner"], {"id": self.boss.public_id, "name": "Boss"})
+        self.assertEqual(client.patch(self.url, {"name": "Mine now"}).status_code, 403)
+        self.assertEqual(client.delete(self.url).status_code, 403)
+        self.assertIn(self.calendar, CalendarAccessService.visible_to(self.assistant))
+
+        window = {"start": "2030-07-01", "end": "2030-07-01", "calendar": str(self.calendar.public_id)}
+        shown = client.get("/api/v1/event/calendar/", window).json()["data"]["bookings"]
+        self.assertEqual([b["title"] for b in shown], ["Board prep"])
+        found = client.get("/api/v1/event/search/", {"q": "board"}).json()["data"]
+        self.assertEqual(found["total"], 1)
+
+    def test_without_the_calendar_filter_the_assistant_sees_only_their_own_bookings(self):
+        self.delegate("view")
+        client = self.as_user(self.assistant)
+        shown = client.get("/api/v1/event/calendar/", {"start": "2030-07-01", "end": "2030-07-01"})
+        self.assertEqual(shown.json()["data"]["bookings"], [])
+
+    def test_an_editor_changes_settings_but_not_default_delete_or_access(self):
+        self.delegate("edit")
+        client = self.as_user(self.assistant)
+        self.assertEqual(client.patch(self.url, {"timezone": "Europe/Paris"}).status_code, 200)
+        self.calendar.refresh_from_db()
+        self.assertEqual(self.calendar.timezone, "Europe/Paris")
+        self.assertEqual(client.patch(self.url, {"is_default": False}).status_code, 200)  # not a change
+        self.assertEqual(client.patch(self.url, {"is_default": True}).status_code, 403)
+        self.assertEqual(client.delete(self.url).status_code, 403)
+        body = {"user_id": self.stranger.public_id, "level": "view"}
+        self.assertEqual(client.post(f"{self.url}members/", body).status_code, 403)
+        self.assertEqual(
+            client.delete(f"{self.url}members/{self.assistant.public_id}/").status_code, 403
+        )
+
+    def test_an_editor_cannot_delete_a_non_default_calendar_either(self):
+        side = CalendarModel.objects.create(name="Side", owner=self.boss)
+        self.client.force_authenticate(self.boss)
+        self.client.post(
+            f"/api/v1/event/calendars/{side.public_id}/members/",
+            {"user_id": self.assistant.public_id, "level": "edit"},
+        )
+        client = self.as_user(self.assistant)
+        self.assertEqual(client.delete(f"/api/v1/event/calendars/{side.public_id}/").status_code, 403)
+        self.assertTrue(CalendarModel.objects.filter(pk=side.pk).exists())
+        self.assertEqual(self.as_user(self.boss).delete(f"/api/v1/event/calendars/{side.public_id}/").status_code, 200)
+
+    def test_cannot_delegate_to_the_owner_or_an_unknown_person(self):
+        self.client.force_authenticate(self.boss)
+        own = self.client.post(f"{self.url}members/", {"user_id": self.boss.public_id, "level": "view"})
+        self.assertEqual(own.status_code, 422)
+        unknown = self.client.post(f"{self.url}members/", {"user_id": "nobody", "level": "view"})
+        self.assertEqual(unknown.status_code, 404)
+
+    def test_a_stranger_cannot_manage_delegation(self):
+        client = self.as_user(self.stranger)
+        body = {"user_id": self.stranger.public_id, "level": "edit"}
+        self.assertEqual(client.post(f"{self.url}members/", body).status_code, 404)
+
+    def test_delegation_can_change_level_and_leaves_no_audit_entry(self):
+        from workspace.models import AuditLog
+
+        self.delegate("view")
+        self.delegate("edit")
+        self.assertEqual(self.calendar.members.get(user=self.assistant).level, "edit")
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_a_personal_calendar_still_cannot_be_restricted(self):
+        self.client.force_authenticate(self.boss)
+        self.assertEqual(self.client.patch(self.url, {"is_restricted": True}).status_code, 422)
+
+    def test_team_availability_stays_team_only_for_a_delegate(self):
+        self.delegate("view")
+        client = self.as_user(self.assistant)
+        response = client.get(
+            f"{self.url}team-availability/", {"start": "2030-07-01", "end": "2030-07-01"}
+        )
+        self.assertEqual(response.status_code, 422)

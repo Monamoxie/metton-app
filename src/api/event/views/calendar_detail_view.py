@@ -64,6 +64,11 @@ class CalendarDetailView(APIView):
         ):
             self.permission_denied(request)
 
+        if changes.get("is_default") and not CalendarAccessService.can_administer(
+            calendar, request.user
+        ):
+            self.permission_denied(request)
+
         try:
             calendar = CalendarManagementService.update(calendar, actor=request.user, **changes)
         except CalendarNotTeamError:
@@ -83,6 +88,8 @@ class CalendarDetailView(APIView):
         if not calendar:
             return self._not_found()
         self._require_manage(request, calendar)
+        if not CalendarAccessService.can_administer(calendar, request.user):
+            self.permission_denied(request)
 
         try:
             CalendarManagementService.delete(calendar, actor=request.user)
