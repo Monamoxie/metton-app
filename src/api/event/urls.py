@@ -16,6 +16,7 @@ from event.views import (
     PublicProfileView,
     ScheduleDetailView,
     ScheduleOverrideView,
+    TeamAvailabilityView,
     UpcomingBookingsView,
     UserAvailableSlotsView,
 )
@@ -30,6 +31,11 @@ urlpatterns = [
         "calendars/<uuid:calendar_id>/members/<str:user_id>/",
         CalendarMemberView.as_view(),
         name="calendar-member",
+    ),
+    path(
+        "calendars/<uuid:calendar_id>/team-availability/",
+        TeamAvailabilityView.as_view(),
+        name="calendar-team-availability",
     ),
     path("search/", BookingSearchView.as_view(), name="booking-search"),
     path("calendar/", CalendarView.as_view(), name="calendar"),

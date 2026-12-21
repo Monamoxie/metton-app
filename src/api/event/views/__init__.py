@@ -23,3 +23,4 @@ from .calendar_list_view import CalendarListView
 from .calendar_detail_view import CalendarDetailView
 from .calendar_member_view import CalendarMemberView
 from .booking_search_view import BookingSearchView
+from .team_availability_view import TeamAvailabilityView

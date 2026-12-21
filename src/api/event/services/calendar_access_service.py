@@ -2,6 +2,7 @@ from django.db.models import Q
 
 from event.enums import CalendarAccessLevel, CalendarKind
 from event.models import Calendar, CalendarMember
+from identity.models.user import User
 from workspace.enums import WorkspaceRoleName
 from workspace.models import WorkspaceMembership
 from workspace.services import WorkspaceMembershipService
@@ -101,3 +102,20 @@ class CalendarAccessService:
             | Q(workspace_id__in=member_workspaces, is_restricted=False)
             | Q(pk__in=listed)
         )
+
+    @staticmethod
+    def viewers(calendar: Calendar):
+        """The people who can see a team calendar, by the same rules as can_view: Owner and
+        Admin always, anyone on the access list, and every workspace member unless the
+        calendar is restricted."""
+        if calendar.kind != CalendarKind.TEAM.value:
+            return User.objects.none()
+        memberships = WorkspaceMembership.objects.filter(workspace=calendar.workspace)
+        if not calendar.is_restricted:
+            people = memberships.values("user_id")
+        else:
+            people = memberships.filter(
+                role__name__in=CalendarAccessService.ADMIN_ROLES
+            ).values("user_id")
+        listed = CalendarMember.objects.filter(calendar=calendar).values("user_id")
+        return User.objects.filter(Q(pk__in=people) | Q(pk__in=listed)).order_by("name", "id")

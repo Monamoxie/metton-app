@@ -31,6 +31,7 @@ from event.services import (
     BookingService,
     CalendarAccessService,
     ScheduleService,
+    TeamAvailabilityService,
 )
 from django.db import IntegrityError, transaction
 from identity.models.user import User
@@ -3254,3 +3255,156 @@ class BookingSearchTests(APITestCase):
         self.booking(self.host, day=2, title="Plain")
         self.assertEqual(self.titles(self.search(self.host, q="100%")), ["100% done"])
         self.assertEqual(self.titles(self.search(self.host, q="__")), [])
+
+
+def utc(day, hour, minute=0):
+    return datetime(2030, 7, day, hour, minute, tzinfo=dt_timezone.utc)
+
+
+class TeamAvailabilityIntervalTests(TestCase):
+    """The interval arithmetic on its own, with plain numbers standing in for times."""
+
+    def test_merge_sorts_joins_and_drops_empty_intervals(self):
+        merged = TeamAvailabilityService.merge([(5, 8), (1, 3), (3, 4), (7, 9), (6, 6)])
+        self.assertEqual(merged, [(1, 4), (5, 9)])
+
+    def test_intersect_keeps_only_shared_time(self):
+        self.assertEqual(
+            TeamAvailabilityService.intersect([(0, 5), (8, 12)], [(3, 9), (11, 20)]),
+            [(3, 5), (8, 9), (11, 12)],
+        )
+        self.assertEqual(TeamAvailabilityService.intersect([(0, 2)], [(2, 4)]), [])
+
+    def test_subtract_cuts_busy_time_out(self):
+        self.assertEqual(
+            TeamAvailabilityService.subtract([(0, 10)], [(2, 3), (5, 12)]),
+            [(0, 2), (3, 5)],
+        )
+        self.assertEqual(TeamAvailabilityService.subtract([(2, 4)], [(0, 10)]), [])
+        self.assertEqual(TeamAvailabilityService.subtract([(0, 4)], []), [(0, 4)])
+
+
+class TeamAvailabilityTests(APITestCase):
+    """2030-07-01 is a Monday (day_of_week 1)."""
+
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.ann = self.user_in("ann@example.com", WorkspaceRoleName.MEMBER.value, "Ann")
+        self.bob = self.user_in("bob@example.com", WorkspaceRoleName.MEMBER.value, "Bob")
+        self.admin = self.user_in("admin@example.com", WorkspaceRoleName.ADMIN.value, "Admin")
+        self.outsider = User.objects.create_user(email="out@example.com", password="password123")
+        self.team = CalendarModel.objects.create(name="Sales", kind="team", workspace=self.workspace)
+        self.url = f"/api/v1/event/calendars/{self.team.public_id}/team-availability/"
+        self.work(self.ann, 9, 17)
+        self.work(self.bob, 10, 18)
+        self.work(self.admin, 9, 18)
+
+    def user_in(self, email, role_name, name):
+        user = User.objects.create_user(email=email, password="password123", name=name)
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+        return user
+
+    def work(self, user, start_hour, end_hour):
+        schedule = ScheduleService.get_or_create_default_for_user(user)
+        ScheduleWeeklyHours.objects.create(
+            schedule=schedule, day_of_week=1, start_time=time(start_hour), end_time=time(end_hour)
+        )
+
+    def book(self, user, start_hour, end_hour, **overrides):
+        fields = {
+            "user": user,
+            "title": "Secret client meeting",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": date(2030, 7, 1),
+            "start_time": time(start_hour),
+            "end_date": date(2030, 7, 1),
+            "end_time": time(end_hour),
+            "timezone": "UTC",
+            "attendees": "client@example.com",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def get(self, user, url=None, **params):
+        self.client.force_authenticate(user)
+        params = {"start": "2030-07-01", "end": "2030-07-01", **params}
+        return self.client.get(url or self.url, params)
+
+    def monday_free(self, response):
+        """Free windows on the Monday only (the response includes a day either side)."""
+        return [
+            (window["start"][11:16], window["end"][11:16])
+            for window in response.json()["data"]["all_free"]
+            if window["start"].startswith("2030-07-01")
+        ]
+
+    def test_everyone_free_where_all_working_hours_overlap(self):
+        response = self.get(self.ann)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.monday_free(response), [("10:00", "17:00")])
+
+    def test_bookings_cut_the_shared_windows_for_everyone(self):
+        self.book(self.ann, 11, 12)
+        self.book(self.bob, 14, 15)
+        self.assertEqual(
+            self.monday_free(self.get(self.admin)),
+            [("10:00", "11:00"), ("12:00", "14:00"), ("15:00", "17:00")],
+        )
+
+    def test_each_member_is_listed_with_busy_time_and_working_hours(self):
+        self.book(self.ann, 11, 12)
+        members = {m["name"]: m for m in self.get(self.bob).json()["data"]["members"]}
+        self.assertEqual(set(members), {"Ann", "Bob", "Admin"})
+        self.assertEqual(len(members["Ann"]["busy"]), 1)
+        self.assertEqual(members["Ann"]["busy"][0]["start"][11:16], "11:00")
+        self.assertEqual(members["Bob"]["busy"], [])
+        self.assertEqual(members["Bob"]["working_hours"][0]["start"][11:16], "10:00")
+
+    def test_busy_time_reveals_no_titles_or_guests(self):
+        self.book(self.ann, 11, 12)
+        body = self.get(self.bob).content.decode()
+        self.assertNotIn("Secret client meeting", body)
+        self.assertNotIn("client@example.com", body)
+
+    def test_only_confirmed_bookings_count_as_busy(self):
+        self.book(self.ann, 11, 12, status=BookingStatus.PENDING.value)
+        self.book(self.ann, 13, 14, status=BookingStatus.CANCELLED.value)
+        self.assertEqual(self.monday_free(self.get(self.ann)), [("10:00", "17:00")])
+
+    def test_a_member_without_a_schedule_leaves_no_shared_time(self):
+        newcomer = self.user_in("new@example.com", WorkspaceRoleName.MEMBER.value, "New")
+        data = self.get(self.ann).json()["data"]
+        self.assertEqual(data["all_free"], [])
+        self.assertEqual(
+            {m["name"]: m["working_hours"] for m in data["members"]}["New"], []
+        )
+
+    def test_restricted_calendar_only_combines_the_people_with_access(self):
+        self.team.is_restricted = True
+        self.team.save()
+        self.team.members.create(user=self.ann, level="view")
+        names = {m["name"] for m in self.get(self.ann).json()["data"]["members"]}
+        self.assertEqual(names, {"Ann", "Admin"})  # Bob is neither listed nor an admin
+        self.assertEqual(self.monday_free(self.get(self.ann)), [("09:00", "17:00")])
+
+    def test_people_without_access_get_404(self):
+        self.assertEqual(self.get(self.outsider).status_code, 404)
+        self.team.is_restricted = True
+        self.team.save()
+        self.assertEqual(self.get(self.bob).status_code, 404)
+
+    def test_requires_sign_in(self):
+        self.assertEqual(self.client.get(self.url, {"start": "2030-07-01", "end": "2030-07-01"}).status_code, 401)
+
+    def test_personal_calendar_is_422(self):
+        personal = CalendarModel.objects.default_for(self.ann)
+        url = f"/api/v1/event/calendars/{personal.public_id}/team-availability/"
+        self.assertEqual(self.get(self.ann, url).status_code, 422)
+
+    def test_dates_are_validated(self):
+        self.assertEqual(self.get(self.ann, start="soon").status_code, 422)
+        self.assertEqual(self.get(self.ann, start="2030-07-05", end="2030-07-01").status_code, 422)
+        self.assertEqual(self.get(self.ann, start="2030-01-01", end="2032-01-01").status_code, 422)

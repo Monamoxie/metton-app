@@ -9,6 +9,7 @@ from .calendar_access_service import CalendarAccessService
 from .calendar_management_service import CalendarManagementService
 from .calendar_member_service import CalendarMemberService
 from .booking_search_service import BookingSearchService
+from .team_availability_service import TeamAvailabilityService
 
 __all__ = [
     "ScheduleService",
@@ -22,4 +23,5 @@ __all__ = [
     "CalendarManagementService",
     "CalendarMemberService",
     "BookingSearchService",
+    "TeamAvailabilityService",
 ]
