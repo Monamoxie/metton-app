@@ -42,6 +42,7 @@ class MessageBag:
     )
     CALENDAR_IN_USE = _("This calendar still has bookings. Move or cancel them before deleting it.")
     CALENDAR_OWNER_ALREADY_HAS_ACCESS = _("The owner of a calendar already has full access to it.")
+    CALENDAR_NOT_PERSONAL = _("Only personal calendars have their own booking hours and link.")
     CALENDAR_NOT_TEAM = _("Only team calendars have an access list or can be restricted.")
     GENERIC_SUCCESS_MESSAGE = _("Action completed successfully")
     ACTION_NOT_ALLOWED = _("You do not have permission to perform this action")

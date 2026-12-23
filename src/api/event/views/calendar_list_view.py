@@ -23,7 +23,7 @@ class CalendarListView(APIView):
         return Response(
             {
                 "_message": MessageBag.DATA_RETURNED_SUCCESSFULLY,
-                "calendars": CalendarSerializer(calendars, many=True).data,
+                "calendars": CalendarSerializer(calendars, many=True, context={"request": request}).data,
             }
         )
 
@@ -54,7 +54,7 @@ class CalendarListView(APIView):
         return Response(
             {
                 "_message": MessageBag.CREATED_SUCCESSFULLY.format(data="Calendar"),
-                "calendar": CalendarSerializer(calendar).data,
+                "calendar": CalendarSerializer(calendar, context={"request": request}).data,
             },
             status=status.HTTP_201_CREATED,
         )

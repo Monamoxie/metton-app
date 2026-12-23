@@ -83,11 +83,17 @@ class CalendarService:
         return list(next_occurrence.values())[:limit]
 
     @staticmethod
-    def get_unavailable(user: User, start_date: date, end_date: date) -> List[dict]:
-        """Whole days blocked by the default schedule's overrides, as UTC ranges covering
-        that day in the schedule's own timezone."""
+    def _schedule(user: User, calendar=None):
+        if calendar is not None:
+            return ScheduleService.get_for_calendar(calendar)
+        return ScheduleService.get_default_for_user(user)
+
+    @staticmethod
+    def get_unavailable(user: User, start_date: date, end_date: date, calendar=None) -> List[dict]:
+        """Whole days blocked by the overrides of the schedule (the calendar's, else the
+        user's default), as UTC ranges covering that day in the schedule's own timezone."""
         try:
-            schedule = ScheduleService.get_default_for_user(user)
+            schedule = CalendarService._schedule(user, calendar)
         except ScheduleNotFoundError:
             return []
 
@@ -112,12 +118,13 @@ class CalendarService:
         ]
 
     @staticmethod
-    def get_working_hours(user: User, start_date: date, end_date: date) -> List[dict]:
-        """The windows the default schedule is open for bookings, as UTC ranges: the weekly
+    def get_working_hours(user: User, start_date: date, end_date: date, calendar=None) -> List[dict]:
+        """The windows the schedule (the calendar's, else the user's default) is open for
+        bookings, as UTC ranges: the weekly
         pattern, with date overrides applied (blocked days drop out, custom hours replace
         the weekly ones). Same rules the booking page uses to offer slots."""
         try:
-            schedule = ScheduleService.get_default_for_user(user)
+            schedule = CalendarService._schedule(user, calendar)
         except ScheduleNotFoundError:
             return []
 

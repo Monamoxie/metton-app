@@ -10,6 +10,7 @@ import { inTimezone } from "@/utils/timezone";
 
 interface SchedulingPanelProps {
   publicId: string;
+  calendarId?: string;
   duration: number;
   timezone: string;
   selectedDate: Dayjs;
@@ -20,6 +21,7 @@ interface SchedulingPanelProps {
 
 const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
   publicId,
+  calendarId,
   duration,
   timezone,
   selectedDate,
@@ -42,7 +44,8 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
         // so the month's first and last days would otherwise miss slots
         month.startOf("month").subtract(1, "day").format("YYYY-MM-DD"),
         month.endOf("month").add(1, "day").format("YYYY-MM-DD"),
-        duration
+        duration,
+        calendarId
       );
       if (!cancelled) {
         setMonthSlots(response.code === 200 ? response.data?.slots ?? [] : []);
@@ -54,7 +57,7 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [publicId, month, duration]);
+  }, [publicId, calendarId, month, duration]);
 
   const availableDates = new Set(
     monthSlots.map((slot) => inTimezone(slot.start, timezone).format("YYYY-MM-DD"))

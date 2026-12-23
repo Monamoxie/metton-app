@@ -4,9 +4,14 @@ import * as Utils from "@/utils/utils";
 import { CreateBookingInput, RescheduleBookingInput } from "@/types/booking";
 
 // -- Public: a host's booking-page profile --
-export const getPublicProfile = async (publicId: string): Promise<ApiResponse> => {
+// `calendarId` comes from a booking link that names one of the host's calendars
+export const getPublicProfile = async (
+  publicId: string,
+  calendarId?: string
+): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get(`/event/${publicId}/public-profile/`, {
+      ...(calendarId ? { params: { calendar: calendarId } } : {}),
       headers: Utils.getDefaultApiHeader(),
     });
     return response.data;
@@ -23,11 +28,12 @@ export const getAvailableSlots = async (
   publicId: string,
   start: string,
   end: string,
-  duration: number
+  duration: number,
+  calendarId?: string
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get(`/event/${publicId}/slots/`, {
-      params: { start, end, duration },
+      params: { start, end, duration, ...(calendarId ? { calendar: calendarId } : {}) },
       headers: Utils.getDefaultApiHeader(),
     });
     return response.data;
@@ -42,10 +48,12 @@ export const getAvailableSlots = async (
 // -- Public: create a booking with a host --
 export const createBooking = async (
   publicId: string,
-  payload: CreateBookingInput
+  payload: CreateBookingInput,
+  calendarId?: string
 ): Promise<ApiResponse> => {
   try {
-    const response = await axiosClient.post(`/event/${publicId}/book/`, payload, {
+    const body = calendarId ? { ...payload, calendar: calendarId } : payload;
+    const response = await axiosClient.post(`/event/${publicId}/book/`, body, {
       headers: Utils.getDefaultApiHeader(),
     });
     return response.data;

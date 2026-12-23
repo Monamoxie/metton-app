@@ -21,7 +21,7 @@ class CalendarManagementService:
 
     @staticmethod
     def list_for(user) -> QuerySet:
-        return CalendarAccessService.visible_to(user).select_related("workspace").order_by(
+        return CalendarAccessService.visible_to(user).select_related("workspace", "owner").order_by(
             "-is_default", "name", "id"
         )
 

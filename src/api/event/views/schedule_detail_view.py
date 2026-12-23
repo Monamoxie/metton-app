@@ -4,24 +4,27 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.exceptions import InvalidWeeklyHoursError, ScheduleNotFoundError
+from event.exceptions import InvalidWeeklyHoursError
 from event.serializers.schedule_serializer import ScheduleSerializer
 from event.serializers.schedule_update_serializer import ScheduleUpdateSerializer
 from event.services import ScheduleService
+from event.views.schedule_calendar import resolve_schedule
 
 
 class ScheduleDetailView(APIView):
     """
-    GET   /api/v1/event/schedule/  -> the requester's own default schedule
-    PATCH /api/v1/event/schedule/  -> create-or-update it (name/timezone/weekly_hours/booking_rules)
+    GET   /api/v1/event/schedule/[?calendar=<id>]  -> the requester's default schedule, or that
+                                                      personal calendar's own hours
+    PATCH /api/v1/event/schedule/[?calendar=<id>]  -> create-or-update it (name/timezone/weekly_hours/booking_rules)
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        try:
-            schedule = ScheduleService.get_default_for_user(request.user)
-        except ScheduleNotFoundError:
+        schedule, error = resolve_schedule(request, create=False)
+        if error:
+            return error
+        if schedule is None:
             return Response(
                 {"_message": MessageBag.DATA_NOT_FOUND.format(data="Schedule")},
                 status=status.HTTP_404_NOT_FOUND,
@@ -38,7 +41,9 @@ class ScheduleDetailView(APIView):
                 serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY
             )
 
-        schedule = ScheduleService.get_or_create_default_for_user(request.user)
+        schedule, error = resolve_schedule(request, create=True)
+        if error:
+            return error
 
         for field in ("name", "timezone"):
             if field in serializer.validated_data:

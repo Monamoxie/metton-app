@@ -9,12 +9,13 @@ from core.message_bag import MessageBag
 from event.exceptions import OverrideAlreadyExistsError, OverrideNotFoundError
 from event.serializers.schedule_override_serializer import ScheduleOverrideSerializer
 from event.services import ScheduleService
+from event.views.schedule_calendar import resolve_schedule
 
 
 class ScheduleOverrideView(APIView):
     """
-    POST   /api/v1/event/schedule/overrides/        -> add a date override
-    DELETE /api/v1/event/schedule/overrides/<date>/  -> remove one
+    POST   /api/v1/event/schedule/overrides/[?calendar=<id>]        -> add a date override
+    DELETE /api/v1/event/schedule/overrides/<date>/[?calendar=<id>]  -> remove one
     """
 
     permission_classes = [IsAuthenticated]
@@ -26,7 +27,9 @@ class ScheduleOverrideView(APIView):
                 serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY
             )
 
-        schedule = ScheduleService.get_or_create_default_for_user(request.user)
+        schedule, error = resolve_schedule(request, create=True)
+        if error:
+            return error
 
         try:
             override = ScheduleService.add_override(
@@ -59,7 +62,9 @@ class ScheduleOverrideView(APIView):
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
-        schedule = ScheduleService.get_or_create_default_for_user(request.user)
+        schedule, error = resolve_schedule(request, create=True)
+        if error:
+            return error
 
         try:
             ScheduleService.remove_override(schedule, parsed_date)

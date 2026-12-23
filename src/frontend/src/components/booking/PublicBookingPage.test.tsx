@@ -81,7 +81,8 @@ describe("PublicBookingPage", () => {
     expect(await screen.findByText("You're booked!")).toBeInTheDocument();
     expect(BookingService.createBooking).toHaveBeenCalledWith(
       "abc123",
-      expect.objectContaining({ email: "guest@example.com", repeat_type: "no" })
+      expect.objectContaining({ email: "guest@example.com", repeat_type: "no" }),
+      undefined // no calendar link
     );
   });
 
@@ -151,7 +152,8 @@ describe("PublicBookingPage", () => {
         user_timezone: "Asia/Tokyo",
         start_time: "21:00:00",
         end_time: "21:30:00",
-      })
+      }),
+      undefined // no calendar link
     );
   });
 
@@ -164,5 +166,48 @@ describe("PublicBookingPage", () => {
     const month = dayjs();
     expect(start).toBe(month.startOf("month").subtract(1, "day").format("YYYY-MM-DD"));
     expect(end).toBe(month.endOf("month").add(1, "day").format("YYYY-MM-DD"));
+  });
+
+  describe("opened through a calendar's booking link", () => {
+    it("asks for the profile, the slots and the booking on that calendar", async () => {
+      vi.mocked(BookingService.createBooking).mockResolvedValue({
+        code: 201,
+        message: "Booking created successfully",
+        errors: null,
+        data: { booking: { id: "1" } },
+      } as any);
+
+      render(<PublicBookingPage publicId="abc123" calendarId="cal-1" />);
+      await screen.findByText("Alex Morgan");
+      expect(BookingService.getPublicProfile).toHaveBeenCalledWith("abc123", "cal-1");
+
+      fireEvent.click(await screen.findByText(dayjs(todaySlot.start).format("h:mm A")));
+      expect(vi.mocked(BookingService.getAvailableSlots).mock.calls[0][4]).toBe("cal-1");
+
+      await screen.findByText("Confirm your details");
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "guest@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /confirm booking/i }));
+      await screen.findByText("You're booked!");
+      expect(BookingService.createBooking).toHaveBeenCalledWith(
+        "abc123",
+        expect.objectContaining({ email: "guest@example.com" }),
+        "cal-1"
+      );
+    });
+
+    it("shows the not-found state when the link's calendar doesn't exist", async () => {
+      vi.mocked(BookingService.getPublicProfile).mockResolvedValue({
+        code: 404,
+        message: "Calendar not found",
+        errors: null,
+        data: null,
+      } as any);
+
+      render(<PublicBookingPage publicId="abc123" calendarId="nope" />);
+
+      expect(await screen.findByText("We couldn't find this booking page")).toBeInTheDocument();
+    });
   });
 });

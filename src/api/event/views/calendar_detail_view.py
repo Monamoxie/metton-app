@@ -40,7 +40,7 @@ class CalendarDetailView(APIView):
         return Response(
             {
                 "_message": MessageBag.DATA_RETURNED_SUCCESSFULLY,
-                "calendar": CalendarSerializer(calendar).data,
+                "calendar": CalendarSerializer(calendar, context={"request": request}).data,
             }
         )
 
@@ -79,7 +79,7 @@ class CalendarDetailView(APIView):
         return Response(
             {
                 "_message": MessageBag.UPDATED_SUCCESSFULLY.format(data="Calendar"),
-                "calendar": CalendarSerializer(calendar).data,
+                "calendar": CalendarSerializer(calendar, context={"request": request}).data,
             }
         )
 

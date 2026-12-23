@@ -273,7 +273,7 @@ def _host_timezone(event: Event) -> str:
     """The host reads the time in their own schedule's timezone, falling back to the one
     the guest booked in."""
     try:
-        return ScheduleService.get_default_for_user(event.user).timezone
+        return ScheduleService.get_for_booking(event).timezone
     except ScheduleNotFoundError:
         return event.timezone
 

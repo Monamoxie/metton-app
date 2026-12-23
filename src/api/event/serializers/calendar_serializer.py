@@ -1,5 +1,6 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from django.conf import settings
 from rest_framework import serializers
 
 from core.message_bag import MessageBag
@@ -28,6 +29,22 @@ class CalendarSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(source="public_id", read_only=True)
     workspace = serializers.SlugRelatedField(slug_field="slug", read_only=True)
     owner = serializers.SerializerMethodField()
+    booking_url = serializers.SerializerMethodField()
+
+    def get_booking_url(self, calendar):
+        """The public booking link of one of the requester's own personal calendars; null
+        for anyone else's (a delegate shouldn't hand out the owner's link) and for team
+        calendars. Needs `request` in the serializer context."""
+        request = self.context.get("request")
+        base = (settings.FRONTEND_BASE_URL or "").rstrip("/")
+        if (
+            not base
+            or request is None
+            or calendar.kind != CalendarKind.PERSONAL.value
+            or calendar.owner_id != request.user.id
+        ):
+            return None
+        return f"{base}/meet/{calendar.owner.public_id}?calendar={calendar.public_id}"
 
     def get_owner(self, calendar):
         """Who a personal calendar belongs to (null for a team's), so someone lent a
@@ -44,6 +61,7 @@ class CalendarSerializer(serializers.ModelSerializer):
             "kind",
             "workspace",
             "owner",
+            "booking_url",
             "timezone",
             "language",
             "buffer_before_minutes",

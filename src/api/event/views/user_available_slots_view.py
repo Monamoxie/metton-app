@@ -9,13 +9,16 @@ from core.message_bag import MessageBag
 from event.exceptions import ScheduleNotFoundError
 from event.serializers.available_slot_serializer import AvailableSlotSerializer
 from event.services import AvailabilityService, ScheduleService
+from event.views.public_calendar import find_bookable_calendar
 from identity.models.user import User
 
 
 class UserAvailableSlotsView(APIView):
     """
-    GET /api/v1/event/<public_id>/slots/?start=YYYY-MM-DD&end=YYYY-MM-DD&duration=30
-    -> public, unauthenticated — the actual bookable slots for this host's default schedule.
+    GET /api/v1/event/<public_id>/slots/?start=YYYY-MM-DD&end=YYYY-MM-DD&duration=30[&calendar=<id>]
+    -> public, unauthenticated — the actual bookable slots for this host's default schedule,
+    or for the hours and buffers of the host's calendar when a booking link names one
+    (no slots if that calendar has no hours set).
     """
 
     permission_classes = [AllowAny]
@@ -28,8 +31,21 @@ class UserAvailableSlotsView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        calendar = None
+        if request.query_params.get("calendar"):
+            calendar = find_bookable_calendar(user, request.query_params["calendar"])
+            if calendar is None:
+                return Response(
+                    {"_message": MessageBag.DATA_NOT_FOUND.format(data="Calendar")},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
         try:
-            schedule = ScheduleService.get_default_for_user(user)
+            schedule = (
+                ScheduleService.get_for_calendar(calendar)
+                if calendar
+                else ScheduleService.get_default_for_user(user)
+            )
         except ScheduleNotFoundError:
             return Response({"slots": []}, status=status.HTTP_200_OK)
 

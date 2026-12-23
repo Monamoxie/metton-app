@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -16,11 +16,11 @@ from event.exceptions import (
     BookingOutsideHoursError,
     ScheduleNotFoundError,
 )
-from event.models import Event, ScheduleBookingRules
+from event.models import Calendar, Event, Schedule
 from event.services.availability_service import AvailabilityService
 from event.services.booking_invite_service import BookingInviteService
 from event.services.booking_occurrence_service import BookingOccurrenceService
-from event.services.schedule_service import ScheduleService
+from event.services.schedule_service import BookingSettings, ScheduleService
 from event.signals import (
     booking_accepted,
     booking_cancelled,
@@ -55,32 +55,42 @@ class BookingService:
         User.objects.select_for_update().get(pk=host.pk)
 
     @classmethod
-    def create_booking(cls, host: User, validated_data: dict[str, Any]) -> Event:
+    def create_booking(
+        cls, host: User, validated_data: dict[str, Any], calendar: Calendar = None
+    ) -> Event:
+        """`calendar` is the host's own personal calendar a guest booked through its link.
+        It is judged by that calendar's hours and buffers and the booking lands on it; a
+        calendar with no hours set can't be booked. Without one, the host's default
+        schedule and default calendar apply, as before."""
         with transaction.atomic():
             cls._lock_host(host)
-            return cls._create_booking(host, validated_data)
+            return cls._create_booking(host, validated_data, calendar)
 
     @classmethod
-    def _create_booking(cls, host: User, validated_data: dict[str, Any]) -> Event:
+    def _create_booking(
+        cls, host: User, validated_data: dict[str, Any], calendar: Calendar = None
+    ) -> Event:
         frequency = cls.resolve_frequency(
             validated_data["repeat_type"], validated_data.get("days", [])
         )
 
-        allow_multiple = False
-        requires_approval = False
-        buffer_before = 0
-        buffer_after = 0
-        cls._require_working_hours(host, validated_data, frequency)
-        try:
-            schedule = ScheduleService.get_default_for_user(host)
-            rules = getattr(schedule, "booking_rules", None)
-            if rules:
-                allow_multiple = rules.allow_multiple_per_slot
-                requires_approval = rules.requires_approval
-                buffer_before = rules.buffer_before_minutes
-                buffer_after = rules.buffer_after_minutes
-        except ScheduleNotFoundError:
-            pass
+        if calendar is not None:
+            try:
+                schedule = ScheduleService.get_for_calendar(calendar)
+            except ScheduleNotFoundError:
+                raise BookingOutsideHoursError()
+        else:
+            calendar = Calendar.objects.default_for(host)
+            try:
+                schedule = ScheduleService.get_default_for_user(host)
+            except ScheduleNotFoundError:
+                schedule = None
+        cls._require_working_hours(schedule, validated_data, frequency)
+        settings = ScheduleService.booking_settings(schedule, calendar)
+        allow_multiple = settings.allow_multiple_per_slot
+        requires_approval = settings.requires_approval
+        buffer_before = settings.buffer_before_minutes
+        buffer_after = settings.buffer_after_minutes
 
         if not allow_multiple and AvailabilityService.has_conflicting_booking(
             host,
@@ -98,6 +108,7 @@ class BookingService:
 
         booking = Event.objects.create(
             user=host,
+            calendar=calendar,
             title=validated_data.get("title", ""),
             start_date=validated_data["start_date"],
             start_time=validated_data["start_time"],
@@ -126,7 +137,11 @@ class BookingService:
     @classmethod
     def status_for_host(cls, host: User) -> str:
         """The status a new booking with this host starts in."""
-        return cls.initial_status(cls._booking_rules(host).requires_approval)
+        try:
+            schedule = ScheduleService.get_default_for_user(host)
+        except ScheduleNotFoundError:
+            schedule = None
+        return cls.initial_status(ScheduleService.booking_settings(schedule).requires_approval)
 
     @staticmethod
     def _emit_on_commit(signal, booking: Event, **extra) -> None:
@@ -167,7 +182,7 @@ class BookingService:
     def _accept_booking(cls, booking: Event) -> Event:
         cls._require_pending(booking)
 
-        rules = cls._booking_rules(booking.user)
+        rules = cls._booking_settings(booking)
         if not rules.allow_multiple_per_slot and AvailabilityService.has_conflicting_booking(
             booking.user,
             booking.start_date,
@@ -245,8 +260,8 @@ class BookingService:
             if new_start <= timezone.now():
                 raise BookingInPastError()
 
-            cls._require_working_hours(booking.user, validated_data)
-            rules = cls._booking_rules(booking.user)
+            cls._require_working_hours(cls._schedule_of(booking), validated_data)
+            rules = cls._booking_settings(booking)
             if not rules.allow_multiple_per_slot and AvailabilityService.has_conflicting_booking(
                 booking.user,
                 validated_data["start_date"],
@@ -273,13 +288,13 @@ class BookingService:
         return booking
 
     @staticmethod
-    def _require_working_hours(host: User, validated_data: dict, frequency: str = "") -> None:
-        """Every occurrence must fall inside the host's working hours. The booking page only
-        offers such slots, but the API is public, so it is enforced here too. A host with no
-        schedule yet has set no hours, so nothing is checked."""
-        try:
-            schedule = ScheduleService.get_default_for_user(host)
-        except ScheduleNotFoundError:
+    def _require_working_hours(
+        schedule: Optional[Schedule], validated_data: dict, frequency: str = ""
+    ) -> None:
+        """Every occurrence must fall inside the schedule's working hours. The booking page
+        only offers such slots, but the API is public, so it is enforced here too. A host
+        with no schedule yet (None) has set no hours, so nothing is checked."""
+        if schedule is None:
             return
 
         occurrences = BookingOccurrenceService.occurrences_in_utc(
@@ -321,10 +336,13 @@ class BookingService:
             raise BookingNotPendingError()
 
     @staticmethod
-    def _booking_rules(host: User) -> ScheduleBookingRules:
-        """The host's booking rules, or an unsaved all-defaults set when they have none."""
+    def _schedule_of(booking: Event) -> Optional[Schedule]:
+        """The schedule judging an existing booking, or None when the host has none."""
         try:
-            rules = getattr(ScheduleService.get_default_for_user(host), "booking_rules", None)
+            return ScheduleService.get_for_booking(booking)
         except ScheduleNotFoundError:
-            rules = None
-        return rules or ScheduleBookingRules()
+            return None
+
+    @classmethod
+    def _booking_settings(cls, booking: Event) -> BookingSettings:
+        return ScheduleService.booking_settings(cls._schedule_of(booking), booking.calendar)

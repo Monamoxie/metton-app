@@ -8,6 +8,7 @@ from django.db.models import Q, QuerySet
 from event.enums import BookingStatus, EventTypes
 from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from event.services.booking_occurrence_service import BookingOccurrenceService
+from event.services.schedule_service import ScheduleService
 from identity.models.user import User
 
 
@@ -33,8 +34,9 @@ class AvailabilityService:
         rules = getattr(schedule, "booking_rules", None)
         min_notice = rules.min_notice_minutes if rules else cls.DEFAULT_MIN_NOTICE_MINUTES
         max_booking_days = rules.max_booking_days if rules else cls.DEFAULT_MAX_BOOKING_DAYS
-        buffer_before = rules.buffer_before_minutes if rules else cls.DEFAULT_BUFFER_MINUTES
-        buffer_after = rules.buffer_after_minutes if rules else cls.DEFAULT_BUFFER_MINUTES
+        settings = ScheduleService.booking_settings(schedule)
+        buffer_before = settings.buffer_before_minutes
+        buffer_after = settings.buffer_after_minutes
         daily_limit = rules.daily_booking_limit if rules else None
         allow_multiple_per_slot = rules.allow_multiple_per_slot if rules else False
 

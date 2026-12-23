@@ -21,8 +21,8 @@ class CalendarView(APIView):
     working-hour windows in range.
     Results include a day either side of the range, since start/end are the viewer's local
     dates and the server doesn't know their timezone.
-    With `calendar`, only bookings on that calendar; unavailable days and working hours
-    still come from the default schedule until each calendar has its own.
+    With `calendar`, that calendar's bookings, unavailable days and working hours (those
+    of its own schedule; none if it has not set any).
     """
 
     permission_classes = [IsAuthenticated]
@@ -62,11 +62,15 @@ class CalendarView(APIView):
                     many=True,
                 ).data,
                 "unavailable": CalendarUnavailableSerializer(
-                    CalendarService.get_unavailable(request.user, start_date, end_date),
+                    CalendarService.get_unavailable(
+                        request.user, start_date, end_date, calendar=calendar
+                    ),
                     many=True,
                 ).data,
                 "working_hours": CalendarUnavailableSerializer(
-                    CalendarService.get_working_hours(request.user, start_date, end_date),
+                    CalendarService.get_working_hours(
+                        request.user, start_date, end_date, calendar=calendar
+                    ),
                     many=True,
                 ).data,
             },

@@ -1,5 +1,6 @@
+from dataclasses import dataclass
 from datetime import time
-from typing import Union
+from typing import Optional, Union
 
 from identity.models.user import User
 from event.exceptions import (
@@ -16,7 +17,65 @@ from event.models import (
 )
 
 
+@dataclass(frozen=True)
+class BookingSettings:
+    """The rules a booking is checked against: the schedule's booking rules, with the
+    calendar's own buffers applied on top (the larger of the two wins)."""
+
+    allow_multiple_per_slot: bool = False
+    requires_approval: bool = False
+    buffer_before_minutes: int = 0
+    buffer_after_minutes: int = 0
+
+
 class ScheduleService:
+    @staticmethod
+    def get_for_calendar(calendar) -> Schedule:
+        """The working hours of one calendar. Raises ScheduleNotFoundError if it has none."""
+        schedule = Schedule.objects.filter(calendar=calendar).order_by("-is_default", "id").first()
+        if schedule is None:
+            raise ScheduleNotFoundError()
+        return schedule
+
+    @staticmethod
+    def get_or_create_for_calendar(calendar) -> Schedule:
+        """The calendar's working hours, started empty (in the calendar's timezone) if it has
+        none yet. Personal calendars only: the schedule belongs to the calendar's owner."""
+        schedule = Schedule.objects.filter(calendar=calendar).order_by("-is_default", "id").first()
+        if schedule is None:
+            schedule = Schedule.objects.create(
+                user=calendar.owner,
+                calendar=calendar,
+                name="Working Hours",
+                timezone=calendar.timezone,
+                is_default=not Schedule.objects.filter(user=calendar.owner, is_default=True).exists(),
+            )
+        return schedule
+
+    @staticmethod
+    def get_for_booking(booking) -> Schedule:
+        """The schedule a booking is judged by: its calendar's, or, for a calendar with no
+        hours of its own, the host's default."""
+        try:
+            return ScheduleService.get_for_calendar(booking.calendar)
+        except ScheduleNotFoundError:
+            return ScheduleService.get_default_for_user(booking.user)
+
+    @staticmethod
+    def booking_settings(schedule: Optional[Schedule], calendar=None) -> BookingSettings:
+        """Booking rules from the schedule (all defaults without one), with the calendar's
+        buffers applied. `calendar` defaults to the schedule's own."""
+        rules = getattr(schedule, "booking_rules", None) if schedule else None
+        calendar = calendar or (schedule.calendar if schedule else None)
+        before = getattr(calendar, "buffer_before_minutes", 0)
+        after = getattr(calendar, "buffer_after_minutes", 0)
+        return BookingSettings(
+            allow_multiple_per_slot=bool(rules and rules.allow_multiple_per_slot),
+            requires_approval=bool(rules and rules.requires_approval),
+            buffer_before_minutes=max(before, rules.buffer_before_minutes if rules else 0),
+            buffer_after_minutes=max(after, rules.buffer_after_minutes if rules else 0),
+        )
+
     @staticmethod
     def get_default_for_user(user: User) -> Schedule:
         schedule = Schedule.objects.filter(user=user, is_default=True).first()

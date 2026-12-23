@@ -16,7 +16,7 @@ from rest_framework.test import APITestCase
 from event.enums import BookingStatus, CalendarKind, EventTypes
 from event.models import Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
-from event.exceptions import BookingConflictError, InvalidBookingLinkError
+from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.signals import (
     booking_accepted,
     booking_cancelled,
@@ -3525,3 +3525,227 @@ class CalendarDelegationTests(APITestCase):
             f"{self.url}team-availability/", {"start": "2030-07-01", "end": "2030-07-01"}
         )
         self.assertEqual(response.status_code, 422)
+
+
+class CalendarBookingLinkTests(APITestCase):
+    """One booking link per personal calendar, each with its own hours and buffers."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123", name="Host")
+        self.main = CalendarModel.objects.default_for(self.host)
+        self.coaching = CalendarModel.objects.create(name="Coaching", owner=self.host)
+        self.monday = _next_occurrence(MONDAY)
+        # Main calendar: 09:00-10:00. Coaching: 14:00-16:00
+        self.main_schedule = self.hours(ScheduleService.get_or_create_default_for_user(self.host), 9, 10)
+        self.coaching_schedule = self.hours(
+            ScheduleService.get_or_create_for_calendar(self.coaching), 14, 16
+        )
+        self.slots_url = f"/api/v1/event/{self.host.public_id}/slots/"
+        self.book_url = f"/api/v1/event/{self.host.public_id}/book/"
+
+    def hours(self, schedule, start_hour, end_hour):
+        ScheduleWeeklyHours.objects.create(
+            schedule=schedule, day_of_week=MONDAY, start_time=time(start_hour), end_time=time(end_hour)
+        )
+        return schedule
+
+    def slot_starts(self, calendar=None, **extra):
+        params = {"start": str(self.monday), "end": str(self.monday), "duration": 30, **extra}
+        if calendar is not None:
+            params["calendar"] = str(calendar.public_id)
+        response = self.client.get(self.slots_url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return sorted(slot["start"][11:16] for slot in response.json()["data"]["slots"])
+
+    def book(self, calendar, hour, minute=0, **overrides):
+        payload = {
+            "start_date": str(self.monday),
+            "start_time": f"{hour:02d}:{minute:02d}:00",
+            "end_date": str(self.monday),
+            "end_time": f"{hour:02d}:{minute + 30:02d}:00",
+            "email": "guest@example.com",
+            "user_timezone": "UTC",
+            "repeat_type": "no",
+        }
+        if calendar is not None:
+            payload["calendar"] = str(calendar.public_id)
+        payload.update(overrides)
+        return self.client.post(self.book_url, data=json.dumps(payload), content_type="application/json")
+
+    def test_each_link_offers_its_own_calendars_hours(self):
+        self.assertEqual(self.slot_starts(), ["09:00", "09:30"])  # the old link, unchanged
+        self.assertEqual(self.slot_starts(self.main), ["09:00", "09:30"])
+        self.assertEqual(self.slot_starts(self.coaching), ["14:00", "14:30", "15:00", "15:30"])
+
+    def test_a_calendar_with_no_hours_has_no_slots(self):
+        empty = CalendarModel.objects.create(name="Empty", owner=self.host)
+        self.assertEqual(self.slot_starts(empty), [])
+
+    def test_links_to_calendars_that_arent_the_hosts_personal_ones_are_404(self):
+        other = User.objects.create_user(email="other@example.com", password="password123")
+        stranger = CalendarModel.objects.default_for(other)
+        workspace = Workspace.objects.create(name="Acme", slug="acme")
+        team = CalendarModel.objects.create(name="Sales", kind="team", workspace=workspace)
+        for raw in (str(stranger.public_id), str(team.public_id), "nope"):
+            response = self.client.get(
+                self.slots_url, {"start": str(self.monday), "end": str(self.monday), "calendar": raw}
+            )
+            self.assertEqual(response.status_code, 404, raw)
+            booked = self.client.post(
+                self.book_url,
+                data=json.dumps(
+                    {
+                        "start_date": str(self.monday),
+                        "start_time": "09:00:00",
+                        "end_date": str(self.monday),
+                        "end_time": "09:30:00",
+                        "email": "guest@example.com",
+                        "user_timezone": "UTC",
+                        "repeat_type": "no",
+                        "calendar": raw,
+                    }
+                ),
+                content_type="application/json",
+            )
+            self.assertEqual(booked.status_code, 404, raw)
+
+    def test_the_public_profile_names_the_calendar_of_the_link(self):
+        url = f"/api/v1/event/{self.host.public_id}/public-profile/"
+        data = self.client.get(url, {"calendar": str(self.coaching.public_id)}).json()["data"]
+        self.assertEqual(data["calendar"]["name"], "Coaching")
+        self.assertNotIn("calendar", self.client.get(url).json()["data"])
+        self.assertEqual(self.client.get(url, {"calendar": "nope"}).status_code, 404)
+
+    def test_booking_through_a_link_lands_on_that_calendar(self):
+        response = self.book(self.coaching, 14)
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(Event.objects.get().calendar, self.coaching)
+
+    def test_booking_without_a_link_still_uses_the_default_calendar(self):
+        self.assertEqual(self.book(None, 9).status_code, 201)
+        self.assertEqual(Event.objects.get().calendar, self.main)
+
+    def test_a_link_only_accepts_its_own_calendars_hours(self):
+        # 09:00 is inside the main calendar's hours, but not Coaching's
+        self.assertEqual(self.book(self.coaching, 9).status_code, 422)
+        self.assertEqual(self.book(self.main, 14).status_code, 422)
+        self.assertEqual(Event.objects.count(), 0)
+
+    def test_a_link_to_a_calendar_without_hours_cannot_be_booked(self):
+        empty = CalendarModel.objects.create(name="Empty", owner=self.host)
+        self.assertEqual(self.book(empty, 9).status_code, 422)
+
+    def test_the_host_cannot_be_double_booked_across_calendars(self):
+        self.hours(ScheduleService.get_or_create_for_calendar(self.coaching), 9, 10)
+        self.assertEqual(self.book(self.main, 9).status_code, 201)
+        self.assertEqual(self.book(self.coaching, 9).status_code, 422)
+        self.assertEqual(self.slot_starts(self.coaching), ["09:30", "14:00", "14:30", "15:00", "15:30"])
+
+    def test_calendar_buffers_widen_the_gap_around_bookings(self):
+        self.coaching.buffer_before_minutes = 30
+        self.coaching.buffer_after_minutes = 30
+        self.coaching.save()
+        self.assertEqual(self.book(self.coaching, 15).status_code, 201)
+        # 14:30 and 15:30 would touch the 15:00 booking; with a 30 minute buffer they are out
+        self.assertEqual(self.slot_starts(self.coaching), ["14:00"])
+        self.assertEqual(self.book(self.coaching, 14, 30).status_code, 422)
+
+    def test_the_larger_of_calendar_and_schedule_buffer_applies(self):
+        ScheduleService.update_booking_rules(self.coaching_schedule, buffer_after_minutes=30)
+        self.coaching.buffer_after_minutes = 0
+        self.coaching.save()
+        # A slot occupies its own time plus the buffer after it: with a booking at 15:00,
+        # the 14:30 slot would run into it, 14:00 just fits, and 15:30 is free again
+        self.assertEqual(self.book(self.coaching, 15).status_code, 201)
+        self.assertEqual(self.slot_starts(self.coaching), ["14:00", "15:30"])
+
+    def test_rescheduling_is_judged_by_the_bookings_own_calendar(self):
+        booking = Event.objects.get(pk=self.book(self.coaching, 14).json()["data"]["booking"]["id"])
+        data = {
+            "start_date": self.monday,
+            "start_time": time(9, 0),
+            "end_date": self.monday,
+            "end_time": time(9, 30),
+            "user_timezone": "UTC",
+        }
+        with self.assertRaises(BookingOutsideHoursError):  # 09:00 is only the main calendar's hour
+            BookingService.reschedule_booking(booking, data)
+        data.update(start_time=time(15, 0), end_time=time(15, 30))
+        self.assertEqual(BookingService.reschedule_booking(booking, data).start_time, time(15, 0))
+
+    def test_dashboard_hours_follow_the_selected_calendar(self):
+        self.client.force_authenticate(self.host)
+        params = {"start": str(self.monday), "end": str(self.monday)}
+
+        def window_hours(**extra):
+            data = self.client.get("/api/v1/event/calendar/", {**params, **extra}).json()["data"]
+            return sorted({w["start"][11:16] for w in data["working_hours"] if w["start"].startswith(str(self.monday))})
+
+        self.assertEqual(window_hours(), ["09:00"])
+        self.assertEqual(window_hours(calendar=str(self.coaching.public_id)), ["14:00"])
+
+    def test_schedule_endpoints_work_per_calendar(self):
+        self.client.force_authenticate(self.host)
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        url = f"/api/v1/event/schedule/?calendar={side.public_id}"
+        self.assertEqual(self.client.get(url).status_code, 404)  # no hours yet
+
+        body = {"weekly_hours": [{"day_of_week": MONDAY, "start_time": "11:00:00", "end_time": "12:00:00"}]}
+        patched = self.client.patch(url, data=json.dumps(body), content_type="application/json")
+        self.assertEqual(patched.status_code, 200, patched.content)
+        self.assertEqual(ScheduleService.get_for_calendar(side).timezone, side.timezone)
+        self.assertEqual(self.slot_starts(side), ["11:00", "11:30"])
+        # The default schedule was not touched
+        self.assertEqual(self.slot_starts(), ["09:00", "09:30"])
+
+        override = self.client.post(
+            f"/api/v1/event/schedule/overrides/?calendar={side.public_id}",
+            data=json.dumps({"date": str(self.monday), "is_unavailable": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(override.status_code, 201, override.content)
+        self.assertEqual(self.slot_starts(side), [])
+        self.assertEqual(self.slot_starts(), ["09:00", "09:30"])
+        removed = self.client.delete(f"/api/v1/event/schedule/overrides/{self.monday}/?calendar={side.public_id}")
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(self.slot_starts(side), ["11:00", "11:30"])
+
+    def test_schedule_per_calendar_access_rules(self):
+        side = CalendarModel.objects.create(name="Side", owner=self.host)
+        assistant = User.objects.create_user(email="pa@example.com", password="password123")
+        stranger = User.objects.create_user(email="stranger@example.com", password="password123")
+        workspace = Workspace.objects.create(name="Acme", slug="acme")
+        team = CalendarModel.objects.create(name="Sales", kind="team", workspace=workspace)
+        url = "/api/v1/event/schedule/?calendar={}"
+
+        self.client.force_authenticate(stranger)
+        self.assertEqual(self.client.get(url.format(side.public_id)).status_code, 404)
+        self.client.force_authenticate(self.host)
+        self.assertEqual(self.client.get(url.format(team.public_id)).status_code, 404)  # host can't see it
+        self.assertEqual(self.client.get(url.format("nope")).status_code, 422)
+
+        side.members.create(user=assistant, level="view")
+        self.client.force_authenticate(assistant)
+        body = json.dumps({"name": "Mine"})
+        self.assertEqual(self.client.patch(url.format(side.public_id), data=body, content_type="application/json").status_code, 403)
+        side.members.filter(user=assistant).update(level="edit")
+        self.assertEqual(self.client.patch(url.format(side.public_id), data=body, content_type="application/json").status_code, 200)
+        self.assertEqual(ScheduleService.get_for_calendar(side).user, self.host)  # the hours stay the owner's
+
+        admin = User.objects.create_user(email="admin@example.com", password="password123")
+        role, _ = WorkspaceRole.objects.get_or_create(name=WorkspaceRoleName.ADMIN.value, defaults={"label": "Admin", "is_system": True})
+        WorkspaceMembership.objects.create(workspace=workspace, user=admin, role=role)
+        self.client.force_authenticate(admin)
+        self.assertEqual(self.client.get(url.format(team.public_id)).status_code, 422)  # team calendars have no link
+
+    def test_the_owner_gets_a_booking_link_and_nobody_else(self):
+        assistant = User.objects.create_user(email="pa@example.com", password="password123")
+        self.coaching.members.create(user=assistant, level="edit")
+        expected = f"https://app.example.com/meet/{self.host.public_id}?calendar={self.coaching.public_id}"
+        with self.settings(FRONTEND_BASE_URL="https://app.example.com/"):
+            self.client.force_authenticate(self.host)
+            listed = self.client.get("/api/v1/event/calendars/").json()["data"]["calendars"]
+            self.assertIn(expected, [c["booking_url"] for c in listed])
+            self.client.force_authenticate(assistant)
+            seen = self.client.get(f"/api/v1/event/calendars/{self.coaching.public_id}/").json()["data"]["calendar"]
+            self.assertIsNone(seen["booking_url"])

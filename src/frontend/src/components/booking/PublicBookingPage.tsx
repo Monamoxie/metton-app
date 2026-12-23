@@ -18,9 +18,12 @@ import BookingSuccess from "./BookingSuccess";
 
 interface PublicBookingPageProps {
   publicId: string;
+  // A booking link can name one of the host's calendars (?calendar=<id>); that calendar's
+  // own hours and buffers then apply
+  calendarId?: string;
 }
 
-const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
+const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calendarId }) => {
   const [fetchingProfile, setFetchingProfile] = useState(true);
   const [profile, setProfile] = useState<PublicHostProfile | null>(null);
   const [profileErrors, setProfileErrors] = useState<{ [key: string]: string[] } | null>(null);
@@ -37,7 +40,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
 
   useEffect(() => {
     const fetchProfile = async () => {
-      const response = await BookingService.getPublicProfile(publicId);
+      const response = await BookingService.getPublicProfile(publicId, calendarId);
       if (response.code === 200) {
         setProfile(response.data?.profile ?? null);
       } else {
@@ -46,7 +49,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
       setFetchingProfile(false);
     };
     fetchProfile();
-  }, [publicId]);
+  }, [publicId, calendarId]);
 
   const handleSelectDate = (date: Dayjs) => {
     setSelectedDate(date);
@@ -63,7 +66,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
     setSubmitting(true);
     setBookingErrors(null);
 
-    const response = await BookingService.createBooking(publicId, input);
+    const response = await BookingService.createBooking(publicId, input, calendarId);
 
     setSubmitting(false);
     if (response.code === 201) {
@@ -152,6 +155,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId }) => {
           <Box>
             <SchedulingPanel
               publicId={publicId}
+              calendarId={calendarId}
               duration={duration}
               timezone={timezone}
               selectedDate={selectedDate}

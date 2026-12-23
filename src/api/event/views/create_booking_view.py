@@ -8,13 +8,15 @@ from event.exceptions import BookingConflictError, BookingOutsideHoursError
 from event.serializers.booking_create_serializer import BookingCreateSerializer
 from event.serializers.booking_serializer import BookingSerializer
 from event.services import BookingService
+from event.views.public_calendar import find_bookable_calendar
 from identity.models.user import User
 
 
 class CreateBookingView(APIView):
     """
-    POST /api/v1/event/<public_id>/book/
-    -> public, unauthenticated — a guest booking time with this host.
+    POST /api/v1/event/<public_id>/book/    (optional body field `calendar`: id from a booking link)
+    -> public, unauthenticated — a guest booking time with this host, on the calendar the
+    link names (judged by its hours and buffers) or on their default one.
     """
 
     permission_classes = [AllowAny]
@@ -33,8 +35,17 @@ class CreateBookingView(APIView):
                 serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY
             )
 
+        calendar = None
+        if request.data.get("calendar"):
+            calendar = find_bookable_calendar(host, request.data["calendar"])
+            if calendar is None:
+                return Response(
+                    {"_message": MessageBag.DATA_NOT_FOUND.format(data="Calendar")},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
         try:
-            booking = BookingService.create_booking(host, serializer.validated_data)
+            booking = BookingService.create_booking(host, serializer.validated_data, calendar=calendar)
         except BookingOutsideHoursError:
             return Response(
                 {
