@@ -3816,3 +3816,36 @@ class CalendarLimitTests(APITestCase):
             for index in range(5):
                 self.assertEqual(self.create(f"Calendar {index}").status_code, 201)
             self.assertEqual(self.create("Sixth").status_code, 400)
+
+
+class CalendarsPageApiTests(APITestCase):
+    """What the Calendars page relies on: sharing by email, and what each person may do."""
+
+    def setUp(self):
+        self.boss = User.objects.create_user(email="boss@example.com", password="password123", name="Boss")
+        self.assistant = User.objects.create_user(email="Pa@Example.com", password="password123", name="Assistant")
+        self.calendar = CalendarModel.objects.default_for(self.boss)
+        self.url = f"/api/v1/event/calendars/{self.calendar.public_id}/"
+
+    def test_share_by_email_ignoring_case(self):
+        self.client.force_authenticate(self.boss)
+        response = self.client.post(f"{self.url}members/", {"email": "pa@example.com", "level": "view"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.calendar.members.get().user, self.assistant)
+
+    def test_share_by_unknown_email_is_404_and_needs_some_identifier(self):
+        self.client.force_authenticate(self.boss)
+        self.assertEqual(self.client.post(f"{self.url}members/", {"email": "nobody@example.com", "level": "view"}).status_code, 404)
+        self.assertEqual(self.client.post(f"{self.url}members/", {"level": "view"}).status_code, 422)
+
+    def test_each_calendar_says_what_the_requester_may_do(self):
+        def flags(user):
+            self.client.force_authenticate(user)
+            c = self.client.get(self.url).json()["data"]["calendar"]
+            return (c["can_manage"], c["can_administer"], c["can_manage_access"])
+
+        self.assertEqual(flags(self.boss), (True, True, True))
+        self.calendar.members.create(user=self.assistant, level="view")
+        self.assertEqual(flags(self.assistant), (False, False, False))
+        self.calendar.members.filter(user=self.assistant).update(level="edit")
+        self.assertEqual(flags(self.assistant), (True, False, False))

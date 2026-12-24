@@ -14,13 +14,14 @@ from event.serializers.calendar_serializer import (
     CalendarMemberWriteSerializer,
 )
 from event.services import CalendarAccessService, CalendarManagementService, CalendarMemberService
+from identity.models.user import User
 from workspace.exceptions import MembershipNotFoundError
 
 
 class CalendarMemberView(APIView):
     """
     GET    /api/v1/event/calendars/<id>/members/          -> the access list (anyone who can see the calendar)
-    POST   /api/v1/event/calendars/<id>/members/          -> {user_id, level: view|edit}: add, or change level
+    POST   /api/v1/event/calendars/<id>/members/          -> {user_id or email, level: view|edit}: add, or change level
     DELETE /api/v1/event/calendars/<id>/members/<user_id>/ -> take someone off the list
 
     Changing the list is for the owner of a personal calendar, or workspace Owner and
@@ -51,10 +52,18 @@ class CalendarMemberView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
+        user_id = serializer.validated_data.get("user_id")
+        if not user_id:
+            # Looked up by email: an unknown address is the same 404 as an unknown id
+            person = User.objects.filter(email__iexact=serializer.validated_data["email"]).first()
+            if person is None:
+                return self._not_found("User")
+            user_id = person.public_id
+
         try:
             member = CalendarMemberService.set_access(
                 calendar,
-                serializer.validated_data["user_id"],
+                user_id,
                 serializer.validated_data["level"],
                 actor=request.user,
             )

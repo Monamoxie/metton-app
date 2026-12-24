@@ -121,7 +121,7 @@ describe("AvailabilityCard", () => {
       expect(ScheduleService.updateSchedule).toHaveBeenCalledWith({
         weekly_hours: [{ day_of_week: 1, start_time: "09:00:00", end_time: "17:00:00" }],
         booking_rules: scheduleResponse.data.schedule.booking_rules,
-      });
+      }, undefined); // no calendar: the default hours
     });
   });
 
@@ -148,7 +148,8 @@ describe("AvailabilityCard", () => {
       expect(ScheduleService.updateSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
           booking_rules: expect.objectContaining({ requires_approval: true }),
-        })
+        }),
+        undefined
       );
     });
   });
@@ -187,7 +188,7 @@ describe("AvailabilityCard", () => {
     await user.click(screen.getByRole("button", { name: /remove override/i }));
 
     await waitFor(() => {
-      expect(ScheduleService.removeOverride).toHaveBeenCalledWith("2026-12-25");
+      expect(ScheduleService.removeOverride).toHaveBeenCalledWith("2026-12-25", undefined);
     });
     await waitFor(() => {
       expect(screen.queryByText(formattedOverrideDate)).not.toBeInTheDocument();
@@ -201,5 +202,38 @@ describe("AvailabilityCard", () => {
     await screen.findByText("Monday");
 
     expect(screen.getByRole("button", { name: /add override/i })).toBeDisabled();
+  });
+
+  describe("for one calendar's own hours", () => {
+    it("loads, saves and removes overrides on that calendar", async () => {
+      vi.mocked(ScheduleService.getSchedule).mockResolvedValue(scheduleResponse as any);
+      vi.mocked(ScheduleService.updateSchedule).mockResolvedValue({
+        code: 200,
+        message: "Updated",
+        errors: null,
+        data: null,
+      } as any);
+      vi.mocked(ScheduleService.removeOverride).mockResolvedValue({
+        code: 200,
+        message: "Deleted",
+        errors: null,
+        data: null,
+      } as any);
+
+      render(<AvailabilityCard calendarId="cal-1" />);
+      await screen.findByText("Monday");
+      expect(ScheduleService.getSchedule).toHaveBeenCalledWith("cal-1");
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /save changes/i }));
+      await waitFor(() =>
+        expect(ScheduleService.updateSchedule).toHaveBeenCalledWith(expect.anything(), "cal-1")
+      );
+
+      await user.click(screen.getByRole("button", { name: /remove override/i }));
+      await waitFor(() =>
+        expect(ScheduleService.removeOverride).toHaveBeenCalledWith("2026-12-25", "cal-1")
+      );
+    });
   });
 });

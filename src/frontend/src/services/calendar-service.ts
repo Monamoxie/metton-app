@@ -1,14 +1,13 @@
 import axiosClient from "@/utils/axios-client";
 import { ApiResponse } from "@/types/api";
 import * as Utils from "@/utils/utils";
+import { CalendarInput } from "@/types/event";
 
-// -- The calendars the current user can see: their own and their workspaces' --
-export const listCalendars = async (): Promise<ApiResponse> => {
+// Every call returns the backend's envelope; a failed call returns the error envelope
+// instead of throwing, like the other services.
+const request = async (call: () => Promise<{ data: ApiResponse }>): Promise<ApiResponse> => {
   try {
-    const response = await axiosClient.get("/event/calendars/", {
-      headers: Utils.getAuthApiHeader(),
-    });
-    return response.data;
+    return (await call()).data;
   } catch (error: any) {
     if (error.response?.data) {
       return error.response.data;
@@ -16,3 +15,32 @@ export const listCalendars = async (): Promise<ApiResponse> => {
     return Utils.ApiExceptionHandler(error.message);
   }
 };
+
+const headers = () => ({ headers: Utils.getAuthApiHeader() });
+
+// -- The calendars the current user can see: their own and their workspaces' --
+// The response also carries `personal_calendar_limit`
+export const listCalendars = () => request(() => axiosClient.get("/event/calendars/", headers()));
+
+export const createCalendar = (input: CalendarInput) =>
+  request(() => axiosClient.post("/event/calendars/", input, headers()));
+
+export const updateCalendar = (calendarId: string, input: Partial<CalendarInput>) =>
+  request(() => axiosClient.patch(`/event/calendars/${calendarId}/`, input, headers()));
+
+export const deleteCalendar = (calendarId: string) =>
+  request(() => axiosClient.delete(`/event/calendars/${calendarId}/`, headers()));
+
+// -- Who a calendar is shared with --
+export const listCalendarMembers = (calendarId: string) =>
+  request(() => axiosClient.get(`/event/calendars/${calendarId}/members/`, headers()));
+
+export const shareCalendar = (calendarId: string, email: string, level: "view" | "edit") =>
+  request(() =>
+    axiosClient.post(`/event/calendars/${calendarId}/members/`, { email, level }, headers())
+  );
+
+export const unshareCalendar = (calendarId: string, userId: string) =>
+  request(() =>
+    axiosClient.delete(`/event/calendars/${calendarId}/members/${userId}/`, headers())
+  );

@@ -6,6 +6,7 @@ from rest_framework import serializers
 from core.message_bag import MessageBag
 from event.enums import CalendarAccessLevel, CalendarKind, CalendarLanguage
 from event.models import Calendar, CalendarMember
+from event.services.calendar_access_service import CalendarAccessService
 
 
 def _validate_timezone(value: str) -> str:
@@ -30,6 +31,25 @@ class CalendarSerializer(serializers.ModelSerializer):
     workspace = serializers.SlugRelatedField(slug_field="slug", read_only=True)
     owner = serializers.SerializerMethodField()
     booking_url = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
+    can_administer = serializers.SerializerMethodField()
+    can_manage_access = serializers.SerializerMethodField()
+
+    def _may(self, check, calendar) -> bool:
+        request = self.context.get("request")
+        return bool(request and check(calendar, request.user))
+
+    def get_can_manage(self, calendar) -> bool:
+        """The requester may rename it and change its settings and hours."""
+        return self._may(CalendarAccessService.can_manage, calendar)
+
+    def get_can_administer(self, calendar) -> bool:
+        """The requester may delete it or make it the default."""
+        return self._may(CalendarAccessService.can_administer, calendar)
+
+    def get_can_manage_access(self, calendar) -> bool:
+        """The requester may change who it is shared with."""
+        return self._may(CalendarAccessService.can_manage_access, calendar)
 
     def get_booking_url(self, calendar):
         """The public booking link of one of the requester's own personal calendars; null
@@ -62,6 +82,9 @@ class CalendarSerializer(serializers.ModelSerializer):
             "workspace",
             "owner",
             "booking_url",
+            "can_manage",
+            "can_administer",
+            "can_manage_access",
             "timezone",
             "language",
             "buffer_before_minutes",
@@ -121,7 +144,16 @@ class CalendarMemberSerializer(serializers.ModelSerializer):
 
 
 class CalendarMemberWriteSerializer(serializers.Serializer):
-    user_id = serializers.CharField(
-        error_messages={"required": MessageBag.FIELD_IS_REQUIRED.format(field="user_id")}
-    )
+    """Who to give access to: their user_id, or their email address (what a person can
+    actually look up), plus the level."""
+
+    user_id = serializers.CharField(required=False)
+    email = serializers.EmailField(required=False)
     level = serializers.ChoiceField(choices=CalendarAccessLevel.options())
+
+    def validate(self, attrs):
+        if not attrs.get("user_id") and not attrs.get("email"):
+            raise serializers.ValidationError(
+                {"email": MessageBag.FIELD_IS_REQUIRED.format(field="email")}
+            )
+        return attrs

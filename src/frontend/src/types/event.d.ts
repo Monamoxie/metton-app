@@ -48,4 +48,24 @@ export interface Calendar {
   buffer_after_minutes: number;
   is_default: boolean;
   is_restricted: boolean;
+  owner: { id: string; name: string } | null; // who a personal calendar belongs to
+  booking_url: string | null; // the public booking link; only for the owner's personal calendars
+  // What the signed-in person may do with it
+  can_manage: boolean; // rename it, change settings and working hours
+  can_administer: boolean; // delete it, make it the default
+  can_manage_access: boolean; // change who it is shared with
+}
+
+export interface CalendarMember {
+  user_id: string;
+  name: string;
+  email: string;
+  level: "view" | "edit";
+}
+
+export interface CalendarInput {
+  name: string;
+  timezone: string;
+  buffer_before_minutes: number;
+  buffer_after_minutes: number;
 }

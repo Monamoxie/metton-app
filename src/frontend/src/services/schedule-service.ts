@@ -4,9 +4,14 @@ import * as Utils from "@/utils/utils";
 import { ScheduleOverride, UpdateScheduleInput } from "@/types/schedule";
 
 // -- Fetch the current user's own schedule --
-export const getSchedule = async (): Promise<ApiResponse> => {
+// With a calendar id, that calendar's own working hours instead of the default ones
+const forCalendar = (calendarId?: string) =>
+  calendarId ? { params: { calendar: calendarId } } : {};
+
+export const getSchedule = async (calendarId?: string): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get("/event/schedule/", {
+      ...forCalendar(calendarId),
       headers: Utils.getAuthApiHeader(),
     });
     return response.data;
@@ -20,10 +25,12 @@ export const getSchedule = async (): Promise<ApiResponse> => {
 
 // -- Create-or-update the current user's schedule --
 export const updateSchedule = async (
-  payload: UpdateScheduleInput
+  payload: UpdateScheduleInput,
+  calendarId?: string
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.patch("/event/schedule/", payload, {
+      ...forCalendar(calendarId),
       headers: Utils.getAuthApiHeader(),
     });
     return response.data;
@@ -37,13 +44,14 @@ export const updateSchedule = async (
 
 // -- Add a date override (holiday or custom one-off hours) --
 export const addOverride = async (
-  payload: ScheduleOverride
+  payload: ScheduleOverride,
+  calendarId?: string
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.post(
       "/event/schedule/overrides/",
       payload,
-      { headers: Utils.getAuthApiHeader() }
+      { ...forCalendar(calendarId), headers: Utils.getAuthApiHeader() }
     );
     return response.data;
   } catch (error: any) {
@@ -55,11 +63,14 @@ export const addOverride = async (
 };
 
 // -- Remove a date override --
-export const removeOverride = async (date: string): Promise<ApiResponse> => {
+export const removeOverride = async (
+  date: string,
+  calendarId?: string
+): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.delete(
       `/event/schedule/overrides/${date}/`,
-      { headers: Utils.getAuthApiHeader() }
+      { ...forCalendar(calendarId), headers: Utils.getAuthApiHeader() }
     );
     return response.data;
   } catch (error: any) {

@@ -65,6 +65,7 @@ export const menuSections: MenuSection[] = [
   {
     label: "Scheduling",
     items: [
+      { text: "Calendars", icon: CalendarMonthIcon, href: "/calendars" },
       { text: "Availability", icon: AccessTimeIcon, href: "/identity/user/availability" },
       { text: "Team & Routing", icon: CallSplitIcon, href: "/team-routing" },
     ],

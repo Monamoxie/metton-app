@@ -125,7 +125,8 @@ function buildDayState(weeklyHours: WeeklyHoursEntry[]): DayState[] {
   });
 }
 
-export default function AvailabilityCard() {
+// With `calendarId`, edits that calendar's own hours; without it, the default ones
+export default function AvailabilityCard({ calendarId }: { calendarId?: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +148,7 @@ export default function AvailabilityCard() {
 
   useEffect(() => {
     const fetchSchedule = async () => {
-      const response = await ScheduleService.getSchedule();
+      const response = await ScheduleService.getSchedule(calendarId);
 
       if (response.code === 200) {
         const schedule: Schedule = response.data.schedule;
@@ -163,7 +164,7 @@ export default function AvailabilityCard() {
     };
 
     fetchSchedule();
-  }, []);
+  }, [calendarId]);
 
   const toggleDay = (dayIndex: number) => {
     setDays((prev) =>
@@ -233,10 +234,10 @@ export default function AvailabilityCard() {
         day.enabled ? day.ranges.map((range) => ({ day_of_week: dayIndex, ...range })) : []
       );
 
-      const response = await ScheduleService.updateSchedule({
-        weekly_hours,
-        booking_rules: rules,
-      });
+      const response = await ScheduleService.updateSchedule(
+        { weekly_hours, booking_rules: rules },
+        calendarId
+      );
 
       if (response.code !== 200) {
         setError(response.message || "Unable to save your availability.");
@@ -252,12 +253,15 @@ export default function AvailabilityCard() {
     setAddingOverride(true);
     setOverrideError(null);
     try {
-      const response = await ScheduleService.addOverride({
-        date: overrideDate.format("YYYY-MM-DD"),
-        is_unavailable: overrideUnavailable,
-        start_time: overrideUnavailable ? null : overrideStart?.format(TIME_FORMAT),
-        end_time: overrideUnavailable ? null : overrideEnd?.format(TIME_FORMAT),
-      });
+      const response = await ScheduleService.addOverride(
+        {
+          date: overrideDate.format("YYYY-MM-DD"),
+          is_unavailable: overrideUnavailable,
+          start_time: overrideUnavailable ? null : overrideStart?.format(TIME_FORMAT),
+          end_time: overrideUnavailable ? null : overrideEnd?.format(TIME_FORMAT),
+        },
+        calendarId
+      );
 
       if (response.code !== 201) {
         setOverrideError(response.message || "Unable to add this override.");
@@ -272,7 +276,7 @@ export default function AvailabilityCard() {
   };
 
   const handleRemoveOverride = async (date: string) => {
-    const response = await ScheduleService.removeOverride(date);
+    const response = await ScheduleService.removeOverride(date, calendarId);
     if (response.code === 200) {
       setOverrides((prev) => prev.filter((override) => override.date !== date));
     }
