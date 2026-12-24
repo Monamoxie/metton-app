@@ -4,7 +4,13 @@ from django.db import transaction
 from django.db.models import QuerySet
 
 from event.enums import CalendarKind
-from event.exceptions import CalendarDefaultError, CalendarInUseError, CalendarNotTeamError, CalendarWorkspaceError
+from event.exceptions import (
+    CalendarDefaultError,
+    CalendarInUseError,
+    CalendarLimitReachedError,
+    CalendarNotTeamError,
+    CalendarWorkspaceError,
+)
 from event.models import Calendar
 from event.services.calendar_access_service import CalendarAccessService
 from workspace.enums import AuditAction
@@ -18,6 +24,16 @@ class CalendarManagementService:
     chiefly that there is at most one default per owner or workspace."""
 
     SETTINGS = ("timezone", "language", "buffer_before_minutes", "buffer_after_minutes")
+
+    # How many personal calendars one person may own on the free plan. Team calendars
+    # belong to a workspace and are not counted.
+    FREE_PERSONAL_CALENDARS = 2
+
+    @classmethod
+    def max_personal_calendars(cls, user) -> int:
+        """The most personal calendars this person may own. One place to change when a paid
+        plan with more (or unlimited) calendars arrives: look at the user's plan here."""
+        return cls.FREE_PERSONAL_CALENDARS
 
     @staticmethod
     def list_for(user) -> QuerySet:
@@ -41,8 +57,15 @@ class CalendarManagementService:
         is_default: bool = False,
         **settings,
     ) -> Calendar:
-        """`settings` may carry language, buffer_before_minutes and buffer_after_minutes."""
+        """`settings` may carry language, buffer_before_minutes and buffer_after_minutes.
+        Raises CalendarLimitReachedError when a personal calendar would pass the person's limit."""
         workspace = None
+        if kind == CalendarKind.PERSONAL.value:
+            # Lock the person's row so two requests at once can't both squeeze past the limit
+            type(user).objects.select_for_update().get(pk=user.pk)
+            limit = CalendarManagementService.max_personal_calendars(user)
+            if Calendar.objects.filter(owner=user, kind=CalendarKind.PERSONAL.value).count() >= limit:
+                raise CalendarLimitReachedError(limit)
         if kind == CalendarKind.TEAM.value:
             workspace = Workspace.objects.filter(slug=workspace_slug).first()
             # Same answer for "no such workspace" and "not yours", so slugs can't be probed

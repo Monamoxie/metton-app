@@ -30,6 +30,7 @@ from event.services import (
     BookingManageService,
     BookingService,
     CalendarAccessService,
+    CalendarManagementService,
     ScheduleService,
     TeamAvailabilityService,
 )
@@ -3749,3 +3750,69 @@ class CalendarBookingLinkTests(APITestCase):
             self.client.force_authenticate(assistant)
             seen = self.client.get(f"/api/v1/event/calendars/{self.coaching.public_id}/").json()["data"]["calendar"]
             self.assertIsNone(seen["booking_url"])
+
+
+class CalendarLimitTests(APITestCase):
+    url = "/api/v1/event/calendars/"
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="u@example.com", password="password123")
+        self.other = User.objects.create_user(email="o@example.com", password="password123")
+        self.client.force_authenticate(self.user)
+
+    def create(self, name):
+        return self.client.post(self.url, {"name": name})
+
+    def test_a_person_can_have_two_personal_calendars_and_no_more(self):
+        self.assertEqual(self.create("Work").status_code, 201)
+        self.assertEqual(self.create("Coaching").status_code, 201)
+        third = self.create("One too many")
+        self.assertEqual(third.status_code, 400)
+        self.assertIn("up to 2 personal calendars", third.json()["message"])
+        self.assertEqual(CalendarModel.objects.filter(owner=self.user).count(), 2)
+
+    def test_the_automatic_default_calendar_counts(self):
+        CalendarModel.objects.default_for(self.user)
+        self.assertEqual(self.create("Second").status_code, 201)
+        self.assertEqual(self.create("Third").status_code, 400)
+
+    def test_deleting_a_calendar_frees_a_place(self):
+        self.create("Work")
+        extra = self.create("Coaching").json()["data"]["calendar"]
+        self.assertEqual(self.create("Third").status_code, 400)
+        self.assertEqual(self.client.delete(f"{self.url}{extra['id']}/").status_code, 200)
+        self.assertEqual(self.create("Third").status_code, 201)
+
+    def test_other_people_have_their_own_allowance(self):
+        self.create("Work")
+        self.create("Coaching")
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.create("Mine").status_code, 201)
+
+    def test_team_calendars_are_not_counted(self):
+        workspace = Workspace.objects.create(name="Acme", slug="acme")
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=WorkspaceRoleName.OWNER.value, defaults={"label": "Owner", "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=workspace, user=self.user, role=role)
+        self.create("Work")
+        self.create("Coaching")
+        for name in ("Sales", "Support", "Ops"):
+            response = self.client.post(self.url, {"name": name, "kind": "team", "workspace": "acme"})
+            self.assertEqual(response.status_code, 201, response.content)
+
+    def test_someone_already_over_the_limit_keeps_their_calendars(self):
+        for name in ("A", "B", "C"):
+            CalendarModel.objects.create(name=name, owner=self.user)
+        listed = self.client.get(self.url).json()["data"]["calendars"]
+        self.assertEqual(len(listed), 3)
+        self.assertEqual(self.create("D").status_code, 400)
+
+    def test_the_list_tells_the_screen_what_the_limit_is(self):
+        self.assertEqual(self.client.get(self.url).json()["data"]["personal_calendar_limit"], 2)
+
+    def test_a_paid_plan_only_needs_to_change_one_method(self):
+        with patch.object(CalendarManagementService, "max_personal_calendars", return_value=5):
+            for index in range(5):
+                self.assertEqual(self.create(f"Calendar {index}").status_code, 201)
+            self.assertEqual(self.create("Sixth").status_code, 400)

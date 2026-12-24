@@ -40,6 +40,7 @@ class MessageBag:
     CALENDAR_DEFAULT_CANNOT_BE_DELETED = _(
         "The default calendar can't be deleted. Make another calendar the default first."
     )
+    CALENDAR_LIMIT_REACHED = _("You can have up to {limit} personal calendars. Delete one to add another.")
     CALENDAR_IN_USE = _("This calendar still has bookings. Move or cancel them before deleting it.")
     CALENDAR_OWNER_ALREADY_HAS_ACCESS = _("The owner of a calendar already has full access to it.")
     CALENDAR_NOT_PERSONAL = _("Only personal calendars have their own booking hours and link.")

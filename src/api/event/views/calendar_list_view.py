@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.exceptions import CalendarWorkspaceError
+from event.exceptions import CalendarLimitReachedError, CalendarWorkspaceError
 from event.serializers.calendar_serializer import CalendarCreateSerializer, CalendarSerializer
 from event.services import CalendarManagementService
 
@@ -13,7 +13,9 @@ class CalendarListView(APIView):
     """
     GET  /api/v1/event/calendars/ -> the user's own calendars plus those of their workspaces
     POST /api/v1/event/calendars/ -> create a personal calendar, or a team one with
-                                     kind="team" and workspace=<slug> (Owner/Admin/Manager only)
+                                     kind="team" and workspace=<slug> (Owner/Admin/Manager only).
+                                     A person may own at most `personal_calendar_limit` personal
+                                     calendars (2 for now); one more is a 400.
     """
 
     permission_classes = [IsAuthenticated]
@@ -24,6 +26,7 @@ class CalendarListView(APIView):
             {
                 "_message": MessageBag.DATA_RETURNED_SUCCESSFULLY,
                 "calendars": CalendarSerializer(calendars, many=True, context={"request": request}).data,
+                "personal_calendar_limit": CalendarManagementService.max_personal_calendars(request.user),
             }
         )
 
@@ -44,6 +47,11 @@ class CalendarListView(APIView):
                 language=data["language"],
                 buffer_before_minutes=data["buffer_before_minutes"],
                 buffer_after_minutes=data["buffer_after_minutes"],
+            )
+        except CalendarLimitReachedError as error:
+            return Response(
+                {"_message": MessageBag.CALENDAR_LIMIT_REACHED.format(limit=error.limit)},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         except CalendarWorkspaceError:
             return Response(
