@@ -1,3 +1,4 @@
+import uuid
 import importlib
 import json
 from datetime import date, datetime, time, timedelta
@@ -4074,3 +4075,82 @@ class TeamBlockTests(APITestCase):
             "/api/v1/event/calendar/", {"start": str(self.monday), "end": str(self.monday)}
         ).json()["data"]["blocks"][0]
         self.assertEqual((shown["title"], shown["calendar"]), ("Team offsite", "Sales"))
+
+
+class AssistantBookingActionTests(APITestCase):
+    """An assistant a calendar is lent to (edit access) accepts, declines and cancels the
+    owner's bookings; with view-only access they can see them but not act on them."""
+
+    def setUp(self):
+        self.boss = User.objects.create_user(email="boss@example.com", password="password123", name="Boss")
+        self.editor = User.objects.create_user(email="pa@example.com", password="password123", name="PA")
+        self.viewer = User.objects.create_user(email="viewer@example.com", password="password123")
+        self.stranger = User.objects.create_user(email="stranger@example.com", password="password123")
+        self.calendar = CalendarModel.objects.default_for(self.boss)
+        self.calendar.members.create(user=self.editor, level="edit")
+        self.calendar.members.create(user=self.viewer, level="view")
+
+    def booking(self, status_value=BookingStatus.PENDING.value):
+        return Event.objects.create(
+            user=self.boss,
+            calendar=self.calendar,
+            title="Board prep",
+            type=EventTypes.PUBLIC.value,
+            start_date=date(2030, 7, 1),
+            start_time=time(9, 0),
+            end_date=date(2030, 7, 1),
+            end_time=time(10, 0),
+            timezone="UTC",
+            attendees="cfo@example.com",
+            status=status_value,
+        )
+
+    def act(self, user, booking, action):
+        self.client.force_authenticate(user)
+        return self.client.post(f"/api/v1/event/bookings/{booking.id}/{action}/")
+
+    def test_an_editor_accepts_a_pending_booking(self):
+        booking = self.booking()
+        self.assertEqual(self.act(self.editor, booking, "accept").status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.CONFIRMED.value)
+
+    def test_an_editor_declines_a_pending_booking(self):
+        booking = self.booking()
+        self.assertEqual(self.act(self.editor, booking, "decline").status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.DECLINED.value)
+
+    def test_an_editor_cancels_a_confirmed_booking(self):
+        booking = self.booking(BookingStatus.CONFIRMED.value)
+        self.assertEqual(self.act(self.editor, booking, "cancel").status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.CANCELLED.value)
+
+    def test_the_host_still_can(self):
+        booking = self.booking()
+        self.assertEqual(self.act(self.boss, booking, "accept").status_code, 200)
+
+    def test_view_only_access_sees_but_cannot_act(self):
+        for action in ("accept", "decline", "cancel"):
+            booking = self.booking(BookingStatus.CONFIRMED.value)
+            self.assertEqual(self.act(self.viewer, booking, action).status_code, 403, action)
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, BookingStatus.CONFIRMED.value)
+
+    def test_strangers_cannot_even_tell_the_booking_exists(self):
+        booking = self.booking()
+        for action in ("accept", "decline", "cancel"):
+            self.assertEqual(self.act(self.stranger, booking, action).status_code, 404, action)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.PENDING.value)
+
+    def test_access_taken_back_means_no_more_acting(self):
+        booking = self.booking()
+        self.calendar.members.filter(user=self.editor).delete()
+        self.assertEqual(self.act(self.editor, booking, "accept").status_code, 404)
+
+    def test_unknown_bookings_are_404(self):
+        self.client.force_authenticate(self.editor)
+        response = self.client.post(f"/api/v1/event/bookings/{uuid.uuid4()}/accept/")
+        self.assertEqual(response.status_code, 404)

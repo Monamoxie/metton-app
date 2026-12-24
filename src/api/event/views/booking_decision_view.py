@@ -4,18 +4,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.enums import EventTypes
 from event.exceptions import BookingConflictError, BookingNotPendingError
-from event.models import Event
 from event.serializers.booking_serializer import BookingSerializer
 from event.services import BookingService
+from event.views.manageable_booking import find_manageable_booking
 
 
 class BookingDecisionView(APIView):
     """
     POST /api/v1/event/bookings/<booking_id>/accept/
     POST /api/v1/event/bookings/<booking_id>/decline/
-    -> the host's decision on a pending booking. Only the booking's own host can decide.
+    -> the host's decision on a pending booking. The booking's host decides, or anyone allowed to edit its calendar (an assistant).
     """
 
     permission_classes = [IsAuthenticated]
@@ -23,14 +22,9 @@ class BookingDecisionView(APIView):
     action = ""
 
     def post(self, request, booking_id):
-        booking = Event.objects.filter(
-            id=booking_id, user=request.user, type=EventTypes.PUBLIC.value
-        ).first()
-        if not booking:
-            return Response(
-                {"_message": MessageBag.DATA_NOT_FOUND.format(data="Booking")},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        booking = find_manageable_booking(request.user, booking_id)
+        if isinstance(booking, Response):
+            return booking
 
         try:
             if self.action == "accept":
