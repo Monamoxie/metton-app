@@ -87,6 +87,16 @@ export default function CalendarCard({ calendar, onEdit, onShare, onDelete }: Ca
               Working hours
             </Button>
           )}
+          {calendar.kind === "team" && (
+            <Button
+              size="small"
+              variant="outlined"
+              component={NextLink}
+              href={`/calendars/${calendar.id}/team`}
+            >
+              Team availability
+            </Button>
+          )}
           {calendar.can_manage && (
             <Button size="small" onClick={() => onEdit(calendar)}>
               Edit

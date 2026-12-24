@@ -97,3 +97,14 @@ export interface BookingSearchPage {
   offset: number;
   bookings: BookingSearchResult[];
 }
+
+export interface TimeRange {
+  start: string; // ISO datetime, UTC
+  end: string;
+}
+
+// When each person of a team calendar is busy and at work, and when all of them are free
+export interface TeamAvailability {
+  members: { id: string; name: string; busy: TimeRange[]; working_hours: TimeRange[] }[];
+  all_free: TimeRange[];
+}

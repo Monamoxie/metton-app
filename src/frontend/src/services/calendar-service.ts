@@ -44,3 +44,12 @@ export const unshareCalendar = (calendarId: string, userId: string) =>
   request(() =>
     axiosClient.delete(`/event/calendars/${calendarId}/members/${userId}/`, headers())
   );
+
+// -- A team calendar's people: busy times, working hours, and when all of them are free --
+export const getTeamAvailability = (calendarId: string, start: string, end: string) =>
+  request(() =>
+    axiosClient.get(`/event/calendars/${calendarId}/team-availability/`, {
+      params: { start, end },
+      ...headers(),
+    })
+  );
