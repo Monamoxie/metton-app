@@ -8,6 +8,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
   List,
   ListItem,
@@ -15,6 +16,7 @@ import {
   MenuItem,
   Select,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -27,18 +29,28 @@ interface ShareCalendarDialogProps {
   open: boolean;
   calendar: Calendar | null;
   onClose: () => void;
+  // Something about the calendar itself changed (it was restricted or opened up)
+  onChanged?: () => void;
 }
 
 type Level = "view" | "edit";
 
-export default function ShareCalendarDialog({ open, calendar, onClose }: ShareCalendarDialogProps) {
+export default function ShareCalendarDialog({
+  open,
+  calendar,
+  onClose,
+  onChanged,
+}: ShareCalendarDialogProps) {
   const [members, setMembers] = useState<CalendarMember[]>([]);
   const [email, setEmail] = useState("");
   const [level, setLevel] = useState<Level>("view");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restricted, setRestricted] = useState(calendar?.is_restricted ?? false);
+  const [savingRestriction, setSavingRestriction] = useState(false);
 
   const calendarId = calendar?.id;
+  const isTeam = calendar?.kind === "team";
 
   const loadMembers = useCallback(async () => {
     if (!calendarId) return;
@@ -79,6 +91,23 @@ export default function ShareCalendarDialog({ open, calendar, onClose }: ShareCa
     }
   };
 
+  const handleRestrict = async (value: boolean) => {
+    if (!calendarId) return;
+    setSavingRestriction(true);
+    setError(null);
+    try {
+      const response = await CalendarService.updateCalendar(calendarId, { is_restricted: value });
+      if (response.code !== 200) {
+        setError(response.message || "Unable to change who can see this calendar.");
+        return;
+      }
+      setRestricted(value);
+      onChanged?.();
+    } finally {
+      setSavingRestriction(false);
+    }
+  };
+
   const handleRemove = async (member: CalendarMember) => {
     if (!calendarId) return;
     const response = await CalendarService.unshareCalendar(calendarId, member.user_id);
@@ -97,10 +126,27 @@ export default function ShareCalendarDialog({ open, calendar, onClose }: ShareCa
           {error && <Alert severity="error">{error}</Alert>}
 
           <Typography variant="body2" color="text.secondary">
-            Someone who can view sees this calendar and its bookings. Someone who can edit can
-            also change its name, timezone, breaks and working hours. Only you can delete it or
-            share it further. They need a Metton account.
+            {isTeam
+              ? "Someone who can view sees this calendar and its bookings. Someone who can edit can also change its name, timezone and breaks. They must already be a member of the workspace."
+              : "Someone who can view sees this calendar and its bookings. Someone who can edit can also change its name, timezone, breaks and working hours. Only you can delete it or share it further. They need a Metton account."}
           </Typography>
+
+          {isTeam && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={restricted}
+                  disabled={savingRestriction}
+                  onChange={(event) => handleRestrict(event.target.checked)}
+                />
+              }
+              label={
+                restricted
+                  ? "Restricted: only the people listed below and workspace admins can see it"
+                  : "Open: every workspace member can see it"
+              }
+            />
+          )}
 
           <Stack direction="row" spacing={1}>
             <TextField

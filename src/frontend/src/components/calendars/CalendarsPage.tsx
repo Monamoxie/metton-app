@@ -112,14 +112,15 @@ export default function CalendarsPage() {
               : "Each calendar has its own working hours and its own booking link."}
           </Typography>
         </Box>
-        <Button variant="contained" onClick={openCreate} disabled={atLimit}>
+        <Button variant="contained" onClick={openCreate}>
           New calendar
         </Button>
       </Stack>
 
       {atLimit && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          You have used all {limit} of your personal calendars. Delete one to make room for a new one.
+          You have used all {limit} of your personal calendars. Delete one to make room for a new
+          one. Team calendars don&apos;t count.
         </Alert>
       )}
       {loadError && (
@@ -147,11 +148,19 @@ export default function CalendarsPage() {
         <CalendarFormDialog
           open
           calendar={editing}
+          atPersonalLimit={atLimit}
           onClose={() => setFormOpen(false)}
           onSaved={handleSaved}
         />
       )}
-      {sharing && <ShareCalendarDialog open calendar={sharing} onClose={() => setSharing(null)} />}
+      {sharing && (
+        <ShareCalendarDialog
+          open
+          calendar={sharing}
+          onChanged={load}
+          onClose={() => setSharing(null)}
+        />
+      )}
 
       <Dialog open={deleting !== null} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>

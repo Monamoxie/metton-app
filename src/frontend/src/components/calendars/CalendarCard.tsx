@@ -34,6 +34,7 @@ export default function CalendarCard({ calendar, onEdit, onShare, onDelete }: Ca
           </Typography>
           {calendar.is_default && <Chip size="small" color="primary" label="Default" />}
           {calendar.kind === "team" && <Chip size="small" label={`Team · ${calendar.workspace}`} />}
+          {calendar.is_restricted && <Chip size="small" color="warning" label="Restricted" />}
           {sharedWithYou && (
             <Chip
               size="small"
@@ -91,7 +92,7 @@ export default function CalendarCard({ calendar, onEdit, onShare, onDelete }: Ca
               Edit
             </Button>
           )}
-          {isPersonal && calendar.can_manage_access && (
+          {calendar.can_manage_access && (
             <Button size="small" onClick={() => onShare(calendar)}>
               Share
             </Button>

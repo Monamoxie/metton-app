@@ -3,9 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CalendarsPage from "./CalendarsPage";
 import * as CalendarService from "@/services/calendar-service";
+import * as WorkspaceService from "@/services/workspace-service";
 import { Calendar } from "@/types/event";
 
 vi.mock("@/services/calendar-service");
+vi.mock("@/services/workspace-service");
 
 const calendar = (overrides: Partial<Calendar>): Calendar => ({
   id: "cal-main",
@@ -39,6 +41,8 @@ const ok = (code = 200, data: unknown = null) => ({ code, message: "", errors: n
 describe("CalendarsPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // By default the person belongs to no workspace
+    vi.mocked(WorkspaceService.listWorkspaces).mockResolvedValue(ok(200, { workspaces: [] }));
   });
 
   it("lists the calendars with their booking links and how many are used", async () => {
@@ -57,15 +61,17 @@ describe("CalendarsPage", () => {
     );
   });
 
-  it("stops you creating a third calendar", async () => {
+  it("stops you creating a third personal calendar", async () => {
     vi.mocked(CalendarService.listCalendars).mockResolvedValue(
       listResponse([calendar({}), calendar({ id: "cal-2", name: "Coaching", is_default: false })])
     );
 
     render(<CalendarsPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /new calendar/i }));
 
-    expect(await screen.findByRole("button", { name: /new calendar/i })).toBeDisabled();
-    expect(screen.getByText(/used all 2 of your personal calendars/i)).toBeInTheDocument();
+    expect(await screen.findByText(/used all your personal calendars/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create calendar/i })).toBeDisabled();
   });
 
   it("creates a calendar and shows it", async () => {
@@ -203,5 +209,95 @@ describe("CalendarsPage", () => {
       expect(CalendarService.shareCalendar).toHaveBeenCalledWith("cal-main", "pa@example.com", "edit")
     );
     expect(await screen.findByText("pa@example.com · Can edit")).toBeInTheDocument();
+  });
+
+  describe("team calendars", () => {
+    const team = calendar({
+      id: "cal-team",
+      name: "Sales",
+      kind: "team",
+      workspace: "acme",
+      is_default: false,
+      owner: null,
+      booking_url: null,
+    });
+
+    it("creates a team calendar in a workspace, even when the personal calendars are used up", async () => {
+      vi.mocked(WorkspaceService.listWorkspaces).mockResolvedValue(
+        ok(200, { workspaces: [{ id: 1, name: "Acme", slug: "acme" }] })
+      );
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(
+        listResponse([calendar({}), calendar({ id: "cal-2", name: "Coaching", is_default: false })])
+      );
+      vi.mocked(CalendarService.createCalendar).mockResolvedValue(ok(201));
+
+      render(<CalendarsPage />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: /new calendar/i }));
+
+      // Personal is switched off and Team is chosen for them
+      expect(await screen.findByRole("button", { name: "Personal" })).toBeDisabled();
+      await user.type(screen.getByLabelText("Name"), "Sales");
+      await waitFor(() => expect(screen.getByRole("button", { name: /create calendar/i })).toBeEnabled());
+      await user.click(screen.getByRole("button", { name: /create calendar/i }));
+
+      await waitFor(() =>
+        expect(CalendarService.createCalendar).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "Sales", kind: "team", workspace: "acme" })
+        )
+      );
+    });
+
+    it("shows a team calendar with its workspace and the restricted label", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(
+        listResponse([calendar({}), { ...team, is_restricted: true }])
+      );
+
+      render(<CalendarsPage />);
+
+      expect(await screen.findByText("Team · acme")).toBeInTheDocument();
+      expect(screen.getByText("Restricted")).toBeInTheDocument();
+      // Team calendars have no personal booking link or hours of their own here
+      expect(screen.getAllByRole("link", { name: /working hours/i })).toHaveLength(1);
+    });
+
+    it("restricts and opens up a team calendar from the share dialog", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(listResponse([calendar({}), team]));
+      vi.mocked(CalendarService.listCalendarMembers).mockResolvedValue(ok(200, { members: [] }));
+      vi.mocked(CalendarService.updateCalendar).mockResolvedValue(ok(200));
+
+      render(<CalendarsPage />);
+      const user = userEvent.setup();
+      const card = (await screen.findByText("Sales")).closest("[data-testid='calendar-card']") as HTMLElement;
+      await user.click(within(card).getByRole("button", { name: /^share$/i }));
+
+      expect(await screen.findByText(/must already be a member of the workspace/i)).toBeInTheDocument();
+      await user.click(screen.getByRole("switch"));
+
+      await waitFor(() =>
+        expect(CalendarService.updateCalendar).toHaveBeenCalledWith("cal-team", { is_restricted: true })
+      );
+      expect(await screen.findByText(/Restricted: only the people listed below/i)).toBeInTheDocument();
+    });
+
+    it("shows the reason when someone isn't in the workspace", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(listResponse([calendar({}), team]));
+      vi.mocked(CalendarService.listCalendarMembers).mockResolvedValue(ok(200, { members: [] }));
+      vi.mocked(CalendarService.shareCalendar).mockResolvedValue({
+        code: 404,
+        message: "Workspace member not found",
+        errors: null,
+        data: null,
+      } as any);
+
+      render(<CalendarsPage />);
+      const user = userEvent.setup();
+      const card = (await screen.findByText("Sales")).closest("[data-testid='calendar-card']") as HTMLElement;
+      await user.click(within(card).getByRole("button", { name: /^share$/i }));
+      await user.type(await screen.findByLabelText("Their email address"), "outsider@example.com");
+      await user.click(screen.getAllByRole("button", { name: /^share$/i }).pop() as HTMLElement);
+
+      expect(await screen.findByText("Workspace member not found")).toBeInTheDocument();
+    });
   });
 });

@@ -68,6 +68,11 @@ export interface CalendarInput {
   timezone: string;
   buffer_before_minutes: number;
   buffer_after_minutes: number;
+  // Only when creating: a team calendar belongs to a workspace (its slug)
+  kind?: "personal" | "team";
+  workspace?: string;
+  // Only on a team calendar, and only for its Owner and Admin
+  is_restricted?: boolean;
 }
 
 // One booking found by the search, with the calendar it sits on. For a repeating booking,
