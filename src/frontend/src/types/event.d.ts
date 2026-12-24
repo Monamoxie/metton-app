@@ -34,6 +34,7 @@ export interface CalendarData {
   bookings: CalendarBooking[];
   unavailable: CalendarUnavailableDay[];
   working_hours: CalendarUnavailableDay[]; // same shape: a UTC window per day
+  blocks?: { id: string; title: string; calendar: string; start: string; end: string }[]; // time a team calendar blocked for the user
 }
 
 // A calendar the user can see: their own, or a team calendar of one of their workspaces
@@ -107,4 +108,18 @@ export interface TimeRange {
 export interface TeamAvailability {
   members: { id: string; name: string; busy: TimeRange[]; working_hours: TimeRange[] }[];
   all_free: TimeRange[];
+}
+
+// Time an owner or admin blocked on a team calendar, for everyone who can see it
+export interface CalendarBlock {
+  id: string;
+  title: string;
+  start: string; // ISO datetime, UTC
+  end: string;
+}
+
+// A person with bookings inside a new block. Only the count is shared, never the guests.
+export interface BlockAffectedPerson {
+  name: string;
+  bookings: number;
 }

@@ -17,6 +17,7 @@ from .calendar_owner_access_error import CalendarOwnerAccessError
 from .calendar_limit_reached_error import CalendarLimitReachedError
 from .calendar_member_not_found_error import CalendarMemberNotFoundError
 from .calendar_in_use_error import CalendarInUseError
+from .calendar_block_not_found_error import CalendarBlockNotFoundError
 
 __all__ = [
     "ScheduleNotFoundError",
@@ -35,6 +36,7 @@ __all__ = [
     "CalendarNotTeamError",
     "CalendarMemberNotFoundError",
     "CalendarInUseError",
+    "CalendarBlockNotFoundError",
     "CalendarUserNotFoundError",
     "CalendarOwnerAccessError",
     "CalendarLimitReachedError",

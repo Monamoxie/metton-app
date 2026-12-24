@@ -136,13 +136,19 @@ export default function EventCard() {
     setBookings(data.bookings);
     setEvents(toCalendarEvents(data.bookings));
     setWorkingHours(data.working_hours ?? []);
-    setClosedSlots(
-      data.unavailable.map((day) => ({
+    setClosedSlots([
+      ...data.unavailable.map((day) => ({
         start: day.start,
         end: day.end,
         reason: "UNAVAILABLE",
-      }))
-    );
+      })),
+      // Time a team calendar blocked: shaded like a closed day, labelled with its name
+      ...(data.blocks ?? []).map((block) => ({
+        start: block.start,
+        end: block.end,
+        reason: block.title,
+      })),
+    ]);
   };
 
   const loadUpcoming = async () => {

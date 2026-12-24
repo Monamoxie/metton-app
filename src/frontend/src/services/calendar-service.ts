@@ -53,3 +53,15 @@ export const getTeamAvailability = (calendarId: string, start: string, end: stri
       ...headers(),
     })
   );
+
+// -- Time blocked for everyone on a team calendar (create and lift: owner and admin only) --
+export const listBlocks = (calendarId: string) =>
+  request(() => axiosClient.get(`/event/calendars/${calendarId}/blocks/`, headers()));
+
+export const createBlock = (
+  calendarId: string,
+  block: { title: string; start: string; end: string }
+) => request(() => axiosClient.post(`/event/calendars/${calendarId}/blocks/`, block, headers()));
+
+export const deleteBlock = (calendarId: string, blockId: string) =>
+  request(() => axiosClient.delete(`/event/calendars/${calendarId}/blocks/${blockId}/`, headers()));

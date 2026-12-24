@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
 import { Alert, Box, Button, Container, IconButton, Stack, Typography } from "@mui/material";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
@@ -10,7 +11,14 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import dayjs, { Dayjs } from "dayjs";
 import * as CalendarService from "@/services/calendar-service";
-import { Calendar, TeamAvailability, TimeRange } from "@/types/event";
+import {
+  BlockAffectedPerson,
+  Calendar,
+  CalendarBlock,
+  TeamAvailability,
+  TimeRange,
+} from "@/types/event";
+import BlockTimeDialog from "./BlockTimeDialog";
 import { detectTimezone } from "@/utils/timezone";
 import CircularProgressBox from "@/components/loaders/CircularProgressBox";
 
@@ -104,6 +112,13 @@ export default function TeamAvailabilityPage({ calendarId }: { calendarId: strin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [blocks, setBlocks] = useState<CalendarBlock[]>([]);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [affected, setAffected] = useState<BlockAffectedPerson[]>([]);
+  const [blockError, setBlockError] = useState<string | null>(null);
+  // Bumped when blocks change, so the day's availability is fetched again
+  const [refresh, setRefresh] = useState(0);
+
   // Only the newest request may write its answer
   const latest = useRef(0);
 
@@ -130,7 +145,28 @@ export default function TeamAvailabilityPage({ calendarId }: { calendarId: strin
       }
       setLoading(false);
     });
-  }, [calendarId, dayKey]);
+  }, [calendarId, dayKey, refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    CalendarService.listBlocks(calendarId).then((response) => {
+      if (!cancelled && response.code === 200) {
+        setBlocks((response.data as { blocks: CalendarBlock[] }).blocks);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [calendarId, refresh]);
+
+  const lift = async (block: CalendarBlock) => {
+    setBlockError(null);
+    const response = await CalendarService.deleteBlock(calendarId, block.id);
+    if (response.code !== 200) {
+      setBlockError(response.message || "Unable to lift this block.");
+    }
+    setRefresh((count) => count + 1);
+  };
 
   const goToDay = (next: Dayjs | null) => {
     if (!next) return;
@@ -172,6 +208,64 @@ export default function TeamAvailabilityPage({ calendarId }: { calendarId: strin
           </Button>
         </Stack>
       </LocalizationProvider>
+
+      {calendar?.can_manage_access && (
+        <Button variant="outlined" sx={{ mb: 2 }} onClick={() => setBlockDialogOpen(true)}>
+          Block time for everyone
+        </Button>
+      )}
+
+      {affected.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setAffected([])}>
+          Blocked. These people already have bookings in that time, and the bookings stay:{" "}
+          {affected
+            .map((person) => `${person.name} (${person.bookings})`)
+            .join(", ")}
+          .
+        </Alert>
+      )}
+
+      {blockError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {blockError}
+        </Alert>
+      )}
+
+      {blocks.length > 0 && (
+        <Stack spacing={0.5} sx={{ mb: 3 }} data-testid="blocks">
+          <Typography variant="subtitle2">Blocked for everyone</Typography>
+          {blocks.map((block) => (
+            <Stack key={block.id} direction="row" alignItems="center" spacing={1}>
+              <Typography variant="body2" sx={{ flex: 1 }}>
+                {block.title} · {dayjs(block.start).format("ddd D MMM, h:mm A")} –{" "}
+                {dayjs(block.end).format("ddd D MMM, h:mm A")}
+              </Typography>
+              {calendar?.can_manage_access && (
+                <IconButton
+                  size="small"
+                  aria-label={`Lift ${block.title}`}
+                  onClick={() => lift(block)}
+                >
+                  <DeleteOutlineIcon fontSize="small" />
+                </IconButton>
+              )}
+            </Stack>
+          ))}
+        </Stack>
+      )}
+
+      {blockDialogOpen && (
+        <BlockTimeDialog
+          calendarId={calendarId}
+          calendarName={calendar?.name ?? "this calendar"}
+          onClose={() => setBlockDialogOpen(false)}
+          onBlocked={(people) => {
+            setBlockDialogOpen(false);
+            setAffected(people);
+            setRefresh((count) => count + 1);
+          }}
+        />
+      )}
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>

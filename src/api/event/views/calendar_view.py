@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, time, timedelta, timezone
 
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -11,14 +11,15 @@ from event.serializers.calendar_booking_serializer import CalendarBookingSeriali
 from event.serializers.calendar_unavailable_serializer import (
     CalendarUnavailableSerializer,
 )
-from event.services import CalendarService
+from event.serializers.calendar_block_serializer import CalendarBlockSerializer
+from event.services import CalendarBlockService, CalendarService
 
 
 class CalendarView(APIView):
     """
     GET /api/v1/event/calendar/?start=YYYY-MM-DD&end=YYYY-MM-DD[&calendar=<id>]
     -> the requester's own bookings (one entry per occurrence), unavailable days and
-    working-hour windows in range.
+    working-hour windows in range, plus `blocks`: time a team calendar has blocked for them.
     Results include a day either side of the range, since start/end are the viewer's local
     dates and the server doesn't know their timezone.
     With `calendar`, that calendar's bookings, unavailable days and working hours (those
@@ -64,6 +65,18 @@ class CalendarView(APIView):
                 "unavailable": CalendarUnavailableSerializer(
                     CalendarService.get_unavailable(
                         request.user, start_date, end_date, calendar=calendar
+                    ),
+                    many=True,
+                ).data,
+                "blocks": CalendarBlockSerializer(
+                    CalendarBlockService.for_user(
+                        request.user,
+                        datetime.combine(
+                            start_date - timedelta(days=1), time.min, tzinfo=timezone.utc
+                        ),
+                        datetime.combine(
+                            end_date + timedelta(days=2), time.min, tzinfo=timezone.utc
+                        ),
                     ),
                     many=True,
                 ).data,

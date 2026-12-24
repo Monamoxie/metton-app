@@ -3849,3 +3849,228 @@ class CalendarsPageApiTests(APITestCase):
         self.assertEqual(flags(self.assistant), (False, False, False))
         self.calendar.members.filter(user=self.assistant).update(level="edit")
         self.assertEqual(flags(self.assistant), (True, False, False))
+
+
+class TeamBlockTests(APITestCase):
+    """An admin blocks a time on a team calendar: it applies to everyone who can see the
+    calendar, on their own booking links and calendars."""
+
+    def setUp(self):
+        self.workspace = Workspace.objects.create(name="Acme", slug="acme")
+        self.ann = self.user_in("ann@example.com", WorkspaceRoleName.MEMBER.value, "Ann")
+        self.bob = self.user_in("bob@example.com", WorkspaceRoleName.MEMBER.value, "Bob")
+        self.admin = self.user_in("admin@example.com", WorkspaceRoleName.ADMIN.value, "Admin")
+        self.outsider = User.objects.create_user(
+            email="out@example.com", password="password123", name="Out"
+        )
+        self.team = CalendarModel.objects.create(name="Sales", kind="team", workspace=self.workspace)
+        self.monday = _next_occurrence(MONDAY)
+        self.blocks_url = f"/api/v1/event/calendars/{self.team.public_id}/blocks/"
+        for person in (self.ann, self.bob, self.outsider):
+            schedule = ScheduleService.get_or_create_default_for_user(person)
+            ScheduleWeeklyHours.objects.create(
+                schedule=schedule, day_of_week=MONDAY, start_time=time(9), end_time=time(11)
+            )
+
+    def user_in(self, email, role_name, name):
+        user = User.objects.create_user(email=email, password="password123", name=name)
+        role, _ = WorkspaceRole.objects.get_or_create(
+            name=role_name, defaults={"label": role_name, "is_system": True}
+        )
+        WorkspaceMembership.objects.create(workspace=self.workspace, user=user, role=role)
+        return user
+
+    def at(self, hour, minute=0):
+        return datetime.combine(self.monday, time(hour, minute), tzinfo=dt_timezone.utc)
+
+    def block(self, hour_from=9, hour_to=10, title="Team offsite", user=None, url=None, **extra):
+        self.client.force_authenticate(user or self.admin)
+        payload = {
+            "title": title,
+            "start": self.at(hour_from).isoformat(),
+            "end": self.at(hour_to).isoformat(),
+            **extra,
+        }
+        return self.client.post(url or self.blocks_url, payload, format="json")
+
+    def slots(self, host):
+        self.client.force_authenticate(None)
+        response = self.client.get(
+            f"/api/v1/event/{host.public_id}/slots/",
+            {"start": str(self.monday), "end": str(self.monday), "duration": 30},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return sorted(slot["start"][11:16] for slot in response.json()["data"]["slots"])
+
+    def book(self, host, hour, minute=0):
+        self.client.force_authenticate(None)
+        return self.client.post(
+            f"/api/v1/event/{host.public_id}/book/",
+            data=json.dumps(
+                {
+                    "start_date": str(self.monday),
+                    "start_time": f"{hour:02d}:{minute:02d}:00",
+                    "end_date": str(self.monday),
+                    "end_time": f"{hour:02d}:{minute + 30:02d}:00",
+                    "email": "guest@example.com",
+                    "user_timezone": "UTC",
+                    "repeat_type": "no",
+                }
+            ),
+            content_type="application/json",
+        )
+
+    # -- who may block ------------------------------------------------------------------
+
+    def test_an_admin_blocks_time_and_everyone_loses_those_slots(self):
+        self.assertEqual(self.slots(self.ann), ["09:00", "09:30", "10:00", "10:30"])
+        response = self.block(9, 10)
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["data"]["block"]["title"], "Team offsite")
+        self.assertEqual(self.slots(self.ann), ["10:00", "10:30"])
+        self.assertEqual(self.slots(self.bob), ["10:00", "10:30"])
+
+    def test_people_outside_the_team_are_not_affected(self):
+        self.block(9, 10)
+        self.assertEqual(self.slots(self.outsider), ["09:00", "09:30", "10:00", "10:30"])
+
+    def test_a_restricted_calendar_only_blocks_the_people_with_access(self):
+        self.team.is_restricted = True
+        self.team.save()
+        self.team.members.create(user=self.ann, level="view")
+        self.block(9, 10)
+        self.assertEqual(self.slots(self.ann), ["10:00", "10:30"])
+        self.assertEqual(self.slots(self.bob), ["09:00", "09:30", "10:00", "10:30"])
+
+    def test_members_cannot_block_time(self):
+        response = self.block(user=self.ann)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.slots(self.bob), ["09:00", "09:30", "10:00", "10:30"])
+
+    def test_people_who_cannot_see_the_calendar_get_404(self):
+        self.assertEqual(self.block(user=self.outsider).status_code, 404)
+
+    def test_requires_sign_in(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.blocks_url).status_code, 401)
+
+    def test_personal_calendars_cannot_block_time(self):
+        personal = CalendarModel.objects.default_for(self.ann)
+        url = f"/api/v1/event/calendars/{personal.public_id}/blocks/"
+        self.assertEqual(self.block(user=self.ann, url=url).status_code, 422)
+
+    def test_the_block_is_checked(self):
+        self.client.force_authenticate(self.admin)
+        start, end = self.at(9), self.at(10)
+        cases = [
+            {"title": "", "start": start.isoformat(), "end": end.isoformat()},
+            {"title": "x", "start": end.isoformat(), "end": start.isoformat()},
+            {"title": "x", "start": start.isoformat(), "end": start.isoformat()},
+            {"title": "x", "start": start.isoformat(), "end": (start + timedelta(days=40)).isoformat()},
+            {"title": "x", "start": "soon", "end": end.isoformat()},
+        ]
+        for payload in cases:
+            response = self.client.post(self.blocks_url, payload, format="json")
+            self.assertEqual(response.status_code, 422, payload)
+        self.assertEqual(self.team.blocks.count(), 0)
+
+    # -- listing and lifting ------------------------------------------------------------
+
+    def test_members_see_blocks_that_have_not_ended(self):
+        self.block(9, 10, title="Upcoming")
+        past = self.team.blocks.create(
+            title="Old", start_at=self.at(9) - timedelta(days=30), end_at=self.at(10) - timedelta(days=30)
+        )
+        self.client.force_authenticate(self.bob)
+        titles = [b["title"] for b in self.client.get(self.blocks_url).json()["data"]["blocks"]]
+        self.assertEqual(titles, ["Upcoming"])
+        self.assertNotIn(str(past.id), self.client.get(self.blocks_url).content.decode())
+
+    def test_lifting_a_block_frees_the_slots_again(self):
+        block_id = self.block(9, 10).json()["data"]["block"]["id"]
+        self.client.force_authenticate(self.admin)
+        url = f"{self.blocks_url}{block_id}/"
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertEqual(self.slots(self.ann), ["09:00", "09:30", "10:00", "10:30"])
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+
+    def test_members_cannot_lift_a_block(self):
+        block_id = self.block(9, 10).json()["data"]["block"]["id"]
+        self.client.force_authenticate(self.ann)
+        self.assertEqual(self.client.delete(f"{self.blocks_url}{block_id}/").status_code, 403)
+        self.assertEqual(self.team.blocks.count(), 1)
+
+    def test_a_block_of_another_calendar_cannot_be_lifted_through_this_one(self):
+        other = CalendarModel.objects.create(name="Ops", kind="team", workspace=self.workspace)
+        elsewhere = other.blocks.create(title="Ops day", start_at=self.at(9), end_at=self.at(10))
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.delete(f"{self.blocks_url}{elsewhere.id}/").status_code, 404)
+        self.assertEqual(other.blocks.count(), 1)
+
+    # -- booking ------------------------------------------------------------------------
+
+    def test_a_guest_cannot_book_into_a_block(self):
+        self.block(9, 10)
+        response = self.book(self.ann, 9)
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertFalse(Event.objects.filter(user=self.ann).exists())
+        self.assertEqual(self.book(self.ann, 10).status_code, 201)
+
+    def test_a_block_holds_even_where_several_bookings_per_slot_are_allowed(self):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_default_for_user(self.ann), allow_multiple_per_slot=True
+        )
+        self.block(9, 10)
+        self.assertEqual(self.slots(self.ann), ["10:00", "10:30"])
+        self.assertEqual(self.book(self.ann, 9).status_code, 422)
+
+    def test_a_buffer_next_to_a_block_keeps_the_gap(self):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_default_for_user(self.ann), buffer_before_minutes=30
+        )
+        self.block(9, 10)
+        # 10:00 would start inside the half hour kept free before it
+        self.assertEqual(self.slots(self.ann), ["10:30"])
+
+    def test_bookings_made_before_the_block_are_kept_and_counted_not_named(self):
+        self.assertEqual(self.book(self.ann, 9).status_code, 201)
+        response = self.block(9, 10)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["data"]["affected"], [{"name": "Ann", "bookings": 1}])
+        self.assertNotIn("guest@example.com", response.content.decode())
+        self.assertEqual(Event.objects.filter(user=self.ann, status="confirmed").count(), 1)
+
+    def test_no_warning_when_nothing_is_in_the_way(self):
+        self.assertEqual(self.block(9, 10).json()["data"]["affected"], [])
+
+    # -- what people see ----------------------------------------------------------------
+
+    def test_a_block_makes_everyone_busy_on_team_availability(self):
+        self.block(9, 10)
+        self.client.force_authenticate(self.ann)
+        data = self.client.get(
+            f"/api/v1/event/calendars/{self.team.public_id}/team-availability/",
+            {"start": str(self.monday), "end": str(self.monday)},
+        ).json()["data"]
+        members = {m["name"]: m for m in data["members"]}
+        for name in ("Ann", "Bob"):
+            starts = [b["start"][11:16] for b in members[name]["busy"] if b["start"].startswith(str(self.monday))]
+            self.assertEqual(starts, ["09:00"])
+        free = [w["start"][11:16] for w in data["all_free"] if w["start"].startswith(str(self.monday))]
+        self.assertNotIn("09:00", free)
+
+    def test_a_block_shows_on_each_persons_own_calendar(self):
+        self.block(9, 10)
+        for person, expected in ((self.bob, 1), (self.outsider, 0)):
+            self.client.force_authenticate(person)
+            blocks = self.client.get(
+                "/api/v1/event/calendar/", {"start": str(self.monday), "end": str(self.monday)}
+            ).json()["data"]["blocks"]
+            self.assertEqual(len(blocks), expected)
+        self.assertEqual(blocks, [])
+        self.client.force_authenticate(self.bob)
+        shown = self.client.get(
+            "/api/v1/event/calendar/", {"start": str(self.monday), "end": str(self.monday)}
+        ).json()["data"]["blocks"][0]
+        self.assertEqual((shown["title"], shown["calendar"]), ("Team offsite", "Sales"))

@@ -29,6 +29,7 @@ describe("TeamAvailabilityPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(CalendarService.listCalendars).mockResolvedValue(calendarsResponse);
+    vi.mocked(CalendarService.listBlocks).mockResolvedValue(ok({ blocks: [] }));
   });
 
   it("shows each person and when everyone is free", async () => {
@@ -132,5 +133,105 @@ describe("TeamAvailabilityPage", () => {
 
     expect(await screen.findByText("Calendar not found")).toBeInTheDocument();
     expect(screen.queryByText("Everyone free")).not.toBeInTheDocument();
+  });
+
+  describe("blocking time", () => {
+    const adminCalendars = ok({
+      calendars: [
+        { id: "cal-team", name: "Sales", kind: "team", workspace: "acme", can_manage_access: true },
+      ],
+    });
+    const offsite = {
+      id: "b1",
+      title: "Team offsite",
+      start: at(9, 1),
+      end: at(17, 1),
+    };
+
+    beforeEach(() => {
+      vi.mocked(CalendarService.getTeamAvailability).mockResolvedValue(ok(team));
+    });
+
+    it("lets an admin block time and warns who already has bookings there", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(adminCalendars);
+      vi.mocked(CalendarService.createBlock).mockResolvedValue({
+        code: 201,
+        message: "",
+        errors: null,
+        data: { block: offsite, affected: [{ name: "Ann", bookings: 2 }] },
+      } as any);
+
+      render(<TeamAvailabilityPage calendarId="cal-team" />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Block time for everyone" }));
+      await user.type(screen.getByLabelText("Name"), "Team offsite");
+      await user.click(screen.getByRole("button", { name: "Block time" }));
+
+      await waitFor(() =>
+        expect(CalendarService.createBlock).toHaveBeenCalledWith(
+          "cal-team",
+          expect.objectContaining({
+            title: "Team offsite",
+            start: expect.stringMatching(/Z$/),
+            end: expect.stringMatching(/Z$/),
+          })
+        )
+      );
+      expect(await screen.findByText(/Ann \(2\)/)).toBeInTheDocument();
+      // The page asks for blocks and the day again
+      expect(CalendarService.listBlocks.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it("asks for a name before saving", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(adminCalendars);
+
+      render(<TeamAvailabilityPage calendarId="cal-team" />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Block time for everyone" }));
+      await user.click(screen.getByRole("button", { name: "Block time" }));
+
+      expect(await screen.findByText(/Give the block a name/)).toBeInTheDocument();
+      expect(CalendarService.createBlock).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's reason when a block is refused", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(adminCalendars);
+      vi.mocked(CalendarService.createBlock).mockResolvedValue({
+        code: 422,
+        message: "",
+        errors: { end: ["A block can last at most 31 days."] },
+        data: null,
+      } as any);
+
+      render(<TeamAvailabilityPage calendarId="cal-team" />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Block time for everyone" }));
+      await user.type(screen.getByLabelText("Name"), "Long one");
+      await user.click(screen.getByRole("button", { name: "Block time" }));
+
+      expect(await screen.findByText("A block can last at most 31 days.")).toBeInTheDocument();
+    });
+
+    it("lists blocks and lets an admin lift one", async () => {
+      vi.mocked(CalendarService.listCalendars).mockResolvedValue(adminCalendars);
+      vi.mocked(CalendarService.listBlocks).mockResolvedValue(ok({ blocks: [offsite] }));
+      vi.mocked(CalendarService.deleteBlock).mockResolvedValue(ok(null));
+
+      render(<TeamAvailabilityPage calendarId="cal-team" />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Lift Team offsite" }));
+
+      expect(CalendarService.deleteBlock).toHaveBeenCalledWith("cal-team", "b1");
+    });
+
+    it("shows blocks to members but gives them no way to change them", async () => {
+      vi.mocked(CalendarService.listBlocks).mockResolvedValue(ok({ blocks: [offsite] }));
+
+      render(<TeamAvailabilityPage calendarId="cal-team" />);
+
+      expect(await screen.findByText(/Team offsite/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Block time for everyone" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Lift Team offsite" })).not.toBeInTheDocument();
+    });
   });
 });

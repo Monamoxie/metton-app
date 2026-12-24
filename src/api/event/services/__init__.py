@@ -1,4 +1,5 @@
 from .schedule_service import ScheduleService
+from .calendar_block_service import CalendarBlockService
 from .availability_service import AvailabilityService
 from .booking_service import BookingService
 from .booking_invite_service import BookingInviteService
@@ -13,6 +14,7 @@ from .team_availability_service import TeamAvailabilityService
 
 __all__ = [
     "ScheduleService",
+    "CalendarBlockService",
     "AvailabilityService",
     "BookingService",
     "BookingInviteService",

@@ -8,6 +8,7 @@ from django.db.models import Q, QuerySet
 from event.enums import BookingStatus, EventTypes
 from event.models import Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from event.services.booking_occurrence_service import BookingOccurrenceService
+from event.services.calendar_block_service import CalendarBlockService
 from event.services.schedule_service import ScheduleService
 from identity.models.user import User
 
@@ -61,6 +62,8 @@ class AvailabilityService:
             host_date = booking["start"].astimezone(tz).date()
             bookings_by_host_date.setdefault(host_date, []).append(booking)
 
+        blocks = cls._team_blocks(schedule.user, start_date, end_date)
+
         slots = []
         current_date = start_date
         while current_date <= end_date:
@@ -82,6 +85,7 @@ class AvailabilityService:
                                 buffer_after,
                                 day_bookings,
                                 allow_multiple_per_slot,
+                                blocks,
                             )
                         )
 
@@ -173,6 +177,49 @@ class AvailabilityService:
         return False
 
     @staticmethod
+    def _team_blocks(user: User, start_date: date_cls, end_date: date_cls) -> List[dict]:
+        """Time blocked for this person by a team calendar, over the dates asked for (a day
+        either side, since dates are local and blocks are UTC instants)."""
+        return CalendarBlockService.for_user(
+            user,
+            datetime.combine(start_date - timedelta(days=1), time.min, tzinfo=pytz.UTC),
+            datetime.combine(end_date + timedelta(days=2), time.min, tzinfo=pytz.UTC),
+        )
+
+    @classmethod
+    def overlaps_team_block(
+        cls,
+        host: User,
+        start_date: date_cls,
+        start_time,
+        end_date: date_cls,
+        end_time,
+        timezone_name: str,
+        buffer_before_minutes: int = 0,
+        buffer_after_minutes: int = 0,
+        frequency: str = "",
+        end_recur: Optional[date_cls] = None,
+    ) -> bool:
+        """True if any occurrence of the candidate booking runs into time that a team
+        calendar has blocked for the host. Unlike double-booking, this holds even where the
+        host allows several bookings in one slot."""
+        candidates = BookingOccurrenceService.occurrences_in_utc(
+            start_date, start_time, end_date, end_time, timezone_name, frequency, end_recur
+        )
+        if not candidates:
+            return False
+
+        last_date = end_recur if end_recur and frequency else end_date
+        blocks = cls._team_blocks(host, start_date, last_date)
+        for candidate in candidates:
+            occupied_start = candidate["start"] - timedelta(minutes=buffer_before_minutes)
+            occupied_end = candidate["end"] + timedelta(minutes=buffer_after_minutes)
+            for block in blocks:
+                if occupied_start < block["end"] and block["start"] < occupied_end:
+                    return True
+        return False
+
+    @staticmethod
     def public_bookings_in_range(
         user: User, start_date, end_date, include_pending: bool = False, calendar=None
     ) -> QuerySet:
@@ -256,6 +303,7 @@ class AvailabilityService:
         buffer_after,
         day_bookings,
         allow_multiple_per_slot,
+        blocks=(),
     ) -> List[dict]:
         slots = []
         duration = timedelta(minutes=duration_minutes)
@@ -274,8 +322,13 @@ class AvailabilityService:
                     pytz.UTC
                 )
 
-                overlaps = False
-                if not allow_multiple_per_slot:
+                # Time blocked for the whole team always wins, even where a person allows
+                # several bookings in one slot
+                overlaps = any(
+                    occupied_start < block["end"] and block["start"] < occupied_end
+                    for block in blocks
+                )
+                if not overlaps and not allow_multiple_per_slot:
                     for booking in day_bookings:
                         if occupied_start < booking["end"] and booking["start"] < occupied_end:
                             overlaps = True

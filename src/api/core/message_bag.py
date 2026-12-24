@@ -45,6 +45,9 @@ class MessageBag:
     CALENDAR_OWNER_ALREADY_HAS_ACCESS = _("The owner of a calendar already has full access to it.")
     CALENDAR_NOT_PERSONAL = _("Only personal calendars have their own booking hours and link.")
     CALENDAR_NOT_TEAM = _("Only team calendars have an access list or can be restricted.")
+    CALENDAR_BLOCK_NOT_TEAM = _("Only team calendars can block time for everyone.")
+    CALENDAR_BLOCK_END_BEFORE_START = _("The end must be after the start.")
+    CALENDAR_BLOCK_TOO_LONG = _("A block can last at most {days} days.")
     GENERIC_SUCCESS_MESSAGE = _("Action completed successfully")
     ACTION_NOT_ALLOWED = _("You do not have permission to perform this action")
 

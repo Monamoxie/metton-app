@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Tuple
 
 from event.enums import BookingStatus
 from event.models import Calendar
+from event.services.calendar_block_service import CalendarBlockService
 from event.services.calendar_access_service import CalendarAccessService
 from event.services.calendar_service import CalendarService
 
@@ -23,10 +24,19 @@ class TeamAvailabilityService:
     def get(cls, calendar: Calendar, start_date: date, end_date: date) -> dict:
         members = []
         for user in CalendarAccessService.viewers(calendar):
+            # Time an admin blocked for the team counts as busy for everyone
+            blocks = CalendarBlockService.for_user(
+                user,
+                datetime.combine(start_date - timedelta(days=1), time.min, tzinfo=timezone.utc),
+                datetime.combine(end_date + timedelta(days=2), time.min, tzinfo=timezone.utc),
+            )
             busy = cls.merge(
-                (booking["start"], booking["end"])
-                for booking in CalendarService.get_bookings(user, start_date, end_date)
-                if booking["status"] == BookingStatus.CONFIRMED.value
+                [
+                    (booking["start"], booking["end"])
+                    for booking in CalendarService.get_bookings(user, start_date, end_date)
+                    if booking["status"] == BookingStatus.CONFIRMED.value
+                ]
+                + [(block["start"], block["end"]) for block in blocks]
             )
             working = cls.merge(
                 (window["start"], window["end"])

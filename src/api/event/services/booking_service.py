@@ -92,6 +92,20 @@ class BookingService:
         buffer_before = settings.buffer_before_minutes
         buffer_after = settings.buffer_after_minutes
 
+        if AvailabilityService.overlaps_team_block(
+            host,
+            validated_data["start_date"],
+            validated_data["start_time"],
+            validated_data["end_date"],
+            validated_data["end_time"],
+            validated_data["user_timezone"],
+            buffer_before,
+            buffer_after,
+            frequency,
+            validated_data.get("end_recur"),
+        ):
+            raise BookingConflictError()
+
         if not allow_multiple and AvailabilityService.has_conflicting_booking(
             host,
             validated_data["start_date"],
@@ -262,6 +276,17 @@ class BookingService:
 
             cls._require_working_hours(cls._schedule_of(booking), validated_data)
             rules = cls._booking_settings(booking)
+            if AvailabilityService.overlaps_team_block(
+                booking.user,
+                validated_data["start_date"],
+                validated_data["start_time"],
+                validated_data["end_date"],
+                validated_data["end_time"],
+                validated_data["user_timezone"],
+                rules.buffer_before_minutes,
+                rules.buffer_after_minutes,
+            ):
+                raise BookingConflictError()
             if not rules.allow_multiple_per_slot and AvailabilityService.has_conflicting_booking(
                 booking.user,
                 validated_data["start_date"],
