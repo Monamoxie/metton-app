@@ -58,7 +58,6 @@ export const menuSections: MenuSection[] = [
     items: [
       { text: "Dashboard", icon: DashboardOutlinedIcon, href: "/dashboard" },
       { text: "Search", icon: SearchIcon, href: "/search" },
-      { text: "Calendar", icon: CalendarMonthIcon, href: "/calendar" },
       { text: "Event Types", icon: CategoryOutlinedIcon, href: "/event-types" },
       { text: "Guests", icon: PeopleOutlineIcon, href: "/guests" },
       { text: "Notifications", icon: NotificationsOutlinedIcon, href: "/notifications" },
