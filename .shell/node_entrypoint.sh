@@ -24,7 +24,7 @@ else
           # Protected routes redirect to sign-in without a cookie (see src/middleware.ts);
           # any value gets past that check, which is all compiling the page needs
           case "$route" in
-            /dashboard*|/identity/user*|/events*|/calendars*|/workspace*|/onboarding*)
+            /dashboard*|/identity/user*|/events*|/calendars*|/search*|/workspace*|/onboarding*)
               cookie="bearer_token=warmup" ;;
             *) cookie="" ;;
           esac

@@ -7,6 +7,7 @@ const PROTECTED_PATTERNS = [
   "^/identity/user(/.*)?$",
   "^/events(/.*)?$",
   "^/calendars(/.*)?$",
+  "^/search(/.*)?$",
   "^/workspace(/.*)?$",
   "^/onboarding(/.*)?$",
 ];

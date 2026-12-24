@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import { SvgIconComponent } from "@mui/icons-material";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
+import SearchIcon from "@mui/icons-material/Search";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
@@ -56,6 +57,7 @@ export const menuSections: MenuSection[] = [
     label: "Main",
     items: [
       { text: "Dashboard", icon: DashboardOutlinedIcon, href: "/dashboard" },
+      { text: "Search", icon: SearchIcon, href: "/search" },
       { text: "Calendar", icon: CalendarMonthIcon, href: "/calendar" },
       { text: "Event Types", icon: CategoryOutlinedIcon, href: "/event-types" },
       { text: "Guests", icon: PeopleOutlineIcon, href: "/guests" },

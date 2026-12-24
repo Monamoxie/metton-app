@@ -69,3 +69,26 @@ export interface CalendarInput {
   buffer_before_minutes: number;
   buffer_after_minutes: number;
 }
+
+// One booking found by the search, with the calendar it sits on. For a repeating booking,
+// start and end describe its first date.
+export interface BookingSearchResult {
+  id: string;
+  title: string;
+  note: string;
+  start: string; // ISO datetime, UTC
+  end: string;
+  timezone: string; // the timezone the guest booked in
+  status: BookingStatus;
+  is_recurring: boolean;
+  attendees: string[];
+  host: string; // name of the person the booking is with
+  calendar: { id: string; name: string; kind: "personal" | "team"; workspace: string | null };
+}
+
+export interface BookingSearchPage {
+  total: number;
+  limit: number;
+  offset: number;
+  bookings: BookingSearchResult[];
+}

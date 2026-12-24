@@ -154,3 +154,28 @@ export const getUpcomingBookings = async (
     return Utils.ApiExceptionHandler(error.message);
   }
 };
+
+// -- Bookings on every calendar the user can see whose title, note or guest emails contain `q` --
+export const searchBookings = async (
+  q: string,
+  options: { calendarId?: string; status?: string; limit?: number; offset?: number } = {}
+): Promise<ApiResponse> => {
+  try {
+    const response = await axiosClient.get("/event/search/", {
+      params: {
+        q,
+        ...(options.calendarId ? { calendar: options.calendarId } : {}),
+        ...(options.status ? { status: options.status } : {}),
+        ...(options.limit ? { limit: options.limit } : {}),
+        ...(options.offset ? { offset: options.offset } : {}),
+      },
+      headers: Utils.getAuthApiHeader(),
+    });
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
