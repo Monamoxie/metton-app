@@ -41,6 +41,10 @@ class MessageBag:
         "The default calendar can't be deleted. Make another calendar the default first."
     )
     CALENDAR_LIMIT_REACHED = _("You can have up to {limit} personal calendars. Delete one to add another.")
+    GOOGLE_CALENDAR_NOT_CONFIGURED = _("Google Calendar is not set up on this server")
+    GOOGLE_CALENDAR_CONNECT_FAILED = _("Google would not connect the calendar. Please try again.")
+    GOOGLE_CALENDAR_CONNECTED = _("Google Calendar connected")
+    GOOGLE_CALENDAR_DISCONNECTED = _("Google Calendar disconnected")
     CALENDAR_IN_USE = _("This calendar still has bookings. Move or cancel them before deleting it.")
     CALENDAR_OWNER_ALREADY_HAS_ACCESS = _("The owner of a calendar already has full access to it.")
     CALENDAR_NOT_PERSONAL = _("Only personal calendars have their own booking hours and link.")

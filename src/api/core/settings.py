@@ -92,6 +92,15 @@ else:
     # keys are never used when disabled, so the fallback Google test keys are fine
     SILENCED_SYSTEM_CHECKS = ["django_recaptcha.recaptcha_test_key_error"]
 
+# Google Calendar connection (OAuth). Leave unset to switch the feature off.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID")
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET")
+GOOGLE_OAUTH_REDIRECT_URI = os.environ.get("GOOGLE_OAUTH_REDIRECT_URI") or (
+    f"{FRONTEND_BASE_URL}/identity/user/calendar-connections" if FRONTEND_BASE_URL else None
+)
+# Fernet key for stored calendar tokens; falls back to a key derived from SECRET_KEY
+CALENDAR_TOKEN_KEY = os.environ.get("CALENDAR_TOKEN_KEY")
+
 # Application definition
 INSTALLED_APPS = [
     "tempus_dominus",
@@ -103,6 +112,7 @@ INSTALLED_APPS = [
     "dashboard",
     "identity",
     "event",
+    "calendar_sync",
     "home",
     "workspace",
     "invoicing",

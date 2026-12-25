@@ -1,5 +1,6 @@
 "use client";
 
+import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
 import {
   AppBar,
   Avatar,
@@ -196,6 +197,17 @@ const TopBar: React.FC<TopBarProps> = ({ handleSidebarToggle }) => {
                 <PersonOutlineIcon fontSize="small" />
               </ListItemIcon>
               <ListItemText>Update Profile</ListItemText>
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                closeProfileMenu();
+                router.push("/identity/user/calendar-connections");
+              }}
+            >
+              <ListItemIcon>
+                <EventRepeatOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Calendar Connections</ListItemText>
             </MenuItem>
             <MenuItem
               onClick={() => {
