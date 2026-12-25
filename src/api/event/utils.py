@@ -45,6 +45,7 @@ def send_booking_confirmation_emails(event: Event) -> bool:
                 "manage_url": BookingManageService.manage_url(event),
             },
             [attachment],
+            booking_id=str(event.id),
         )
         email_sender.delay(
             f"New booking: {context['title']}",
@@ -82,6 +83,7 @@ def send_booking_request_emails(event: Event) -> bool:
                 "when": _describe_when(event, event.timezone),
                 "manage_url": BookingManageService.manage_url(event),
             },
+            booking_id=str(event.id),
         )
         email_sender.delay(
             f"Booking request: {context['title']}",
@@ -119,6 +121,7 @@ def send_booking_declined_email(event: Event) -> bool:
                 "You're welcome to book another slot.",
                 "when": _describe_when(event, event.timezone),
             },
+            booking_id=str(event.id),
         )
     except Exception:
         logger.exception("Failed to send booking declined email for %s", event.id)
@@ -166,6 +169,7 @@ def send_booking_cancelled_emails(
                 "when": _describe_when(event, event.timezone),
             },
             attachments,
+            booking_id=str(event.id),
         )
         email_sender.delay(
             f"Cancelled: {context['title']}",
@@ -235,6 +239,7 @@ def send_booking_rescheduled_emails(event: Event) -> bool:
                 "manage_url": manage_url,
             },
             attachment,
+            booking_id=str(event.id),
         )
         email_sender.delay(
             f"Rescheduled: {context['title']}",
@@ -250,6 +255,34 @@ def send_booking_rescheduled_emails(event: Event) -> bool:
         )
     except Exception:
         logger.exception("Failed to send booking rescheduled emails for %s", event.id)
+        return False
+
+    return True
+
+
+def send_guest_unreachable_email(event: Event, addresses: list) -> bool:
+    """Tell the host that the mail server refused a guest's address, so they can reach the
+    guest another way. This email goes to the host only and carries no booking_id, so if it
+    ever fails too it cannot set off another one."""
+    from dashboard.tasks import email_sender
+
+    try:
+        context = _booking_context(event)
+        email_sender.delay(
+            f"Couldn't reach your guest: {context['title']}",
+            [event.user.email],
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "We couldn't reach your guest",
+                "message": f"The mail server refused {', '.join(addresses)}, so the booking "
+                "email never arrived. The address may have a typo or no longer exist. "
+                "Contact your guest another way to confirm the booking.",
+                "when": _describe_when(event, _host_timezone(event)),
+            },
+        )
+    except Exception:
+        logger.exception("Failed to tell the host about an unreachable guest for %s", event.id)
         return False
 
     return True

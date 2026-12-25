@@ -13,6 +13,7 @@ class CalendarBookingSerializer(serializers.Serializer):
     start = serializers.DateTimeField()
     end = serializers.DateTimeField()
     attendees = serializers.ListField(child=serializers.EmailField())
+    undeliverable_emails = serializers.ListField(child=serializers.CharField())
     note = serializers.CharField(allow_blank=True)
     timezone = serializers.CharField()
     is_recurring = serializers.BooleanField()

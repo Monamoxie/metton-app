@@ -16,6 +16,7 @@ export interface CalendarBooking {
   start: string; // ISO datetime, UTC
   end: string;
   attendees: string[];
+  undeliverable_emails?: string[]; // guest addresses our emails could not reach
   note: string;
   timezone: string;
   is_recurring: boolean;
@@ -88,6 +89,7 @@ export interface BookingSearchResult {
   status: BookingStatus;
   is_recurring: boolean;
   attendees: string[];
+  undeliverable_emails?: string[];
   host: string; // name of the person the booking is with
   calendar: { id: string; name: string; kind: "personal" | "team"; workspace: string | null };
 }

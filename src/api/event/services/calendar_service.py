@@ -7,6 +7,7 @@ from event.exceptions import ScheduleNotFoundError
 from event.models import ScheduleOverride, ScheduleWeeklyHours
 from event.services.availability_service import AvailabilityService
 from event.services.booking_occurrence_service import BookingOccurrenceService
+from event.services.booking_delivery_service import BookingDeliveryService
 from event.services.booking_invite_service import BookingInviteService
 from event.services.schedule_service import ScheduleService
 from identity.models.user import User
@@ -51,6 +52,7 @@ class CalendarService:
                         "start": occurrence["start"],
                         "end": occurrence["end"],
                         "attendees": BookingInviteService.guest_emails(booking),
+                        "undeliverable_emails": BookingDeliveryService.addresses(booking),
                         "note": booking.note,
                         "timezone": booking.timezone,
                         "is_recurring": is_recurring,

@@ -1,3 +1,4 @@
+import smtplib
 import uuid
 import importlib
 import json
@@ -4154,3 +4155,125 @@ class AssistantBookingActionTests(APITestCase):
         self.client.force_authenticate(self.editor)
         response = self.client.post(f"/api/v1/event/bookings/{uuid.uuid4()}/accept/")
         self.assertEqual(response.status_code, 404)
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class UnreachableGuestTests(TestCase):
+    """METTON-755: when the mail server refuses a guest's address, the host is told."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123", name="Host Person"
+        )
+        self.booking = Event.objects.create(
+            user=self.host,
+            title="Intro call",
+            type=EventTypes.PUBLIC.value,
+            start_date=date(2030, 7, 1),
+            start_time=time(9, 0),
+            end_date=date(2030, 7, 1),
+            end_time=time(9, 30),
+            timezone="UTC",
+            attendees="sam@gmial.com",
+        )
+
+    def refuse(self, *addresses):
+        refused = {a: (550, b"No such user") for a in addresses}
+        return patch(
+            "dashboard.tasks.EmailService.push",
+            side_effect=smtplib.SMTPRecipientsRefused(refused),
+        )
+
+    def send_to_guest(self, booking_id="use-booking", to=("sam@gmial.com",)):
+        from dashboard.tasks import email_sender
+
+        booking_id = str(self.booking.id) if booking_id == "use-booking" else booking_id
+        return email_sender("Confirmed", list(to), "t.html", {}, None, booking_id=booking_id)
+
+    def test_a_refused_guest_address_is_remembered_and_the_host_is_told(self, delay):
+        with self.refuse("sam@gmial.com"):
+            self.send_to_guest()
+
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.undeliverable_emails, "sam@gmial.com")
+        [call] = delay.call_args_list
+        subject, recipients, template, context = call.args[:4]
+        self.assertEqual(recipients, ["host@example.com"])
+        self.assertIn("Couldn't reach your guest", subject)
+        self.assertIn("sam@gmial.com", context["message"])
+        # The notice to the host has no booking_id, so if it fails it cannot loop
+        self.assertNotIn("booking_id", call.kwargs)
+
+    def test_the_host_hears_about_an_address_only_once(self, delay):
+        with self.refuse("sam@gmial.com"):
+            self.send_to_guest()
+            self.send_to_guest()
+            self.send_to_guest(to=("SAM@gmial.com",))
+
+        self.assertEqual(delay.call_count, 1)
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.undeliverable_emails, "sam@gmial.com")
+
+    def test_a_second_bad_address_is_added_and_reported(self, delay):
+        with self.refuse("sam@gmial.com"):
+            self.send_to_guest()
+        with self.refuse("pat@nowhere.invalid"):
+            self.send_to_guest(to=("pat@nowhere.invalid",))
+
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.undeliverable_emails, "sam@gmial.com,pat@nowhere.invalid")
+        self.assertEqual(delay.call_count, 2)
+
+    def test_an_email_without_a_booking_still_fails_loudly(self, delay):
+        with self.refuse("host@example.com"):
+            with self.assertRaises(smtplib.SMTPRecipientsRefused):
+                self.send_to_guest(booking_id=None, to=("host@example.com",))
+        delay.assert_not_called()
+
+    def test_other_mail_errors_are_not_swallowed(self, delay):
+        with patch("dashboard.tasks.EmailService.push", side_effect=smtplib.SMTPServerDisconnected("down")):
+            with self.assertRaises(smtplib.SMTPServerDisconnected):
+                self.send_to_guest()
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.undeliverable_emails, "")
+
+    def test_a_booking_deleted_meanwhile_is_ignored(self, delay):
+        gone = str(uuid.uuid4())
+        with self.refuse("sam@gmial.com"):
+            self.send_to_guest(booking_id=gone)
+        delay.assert_not_called()
+
+    def test_guest_emails_carry_the_booking_id_but_host_emails_do_not(self, delay):
+        from event.utils import (
+            send_booking_cancelled_emails,
+            send_booking_confirmation_emails,
+            send_booking_declined_email,
+            send_booking_rescheduled_emails,
+            send_booking_request_emails,
+        )
+
+        for send in (
+            send_booking_confirmation_emails,
+            send_booking_request_emails,
+            send_booking_declined_email,
+            send_booking_rescheduled_emails,
+            lambda e: send_booking_cancelled_emails(e, "host"),
+        ):
+            delay.reset_mock()
+            send(self.booking)
+            for call in delay.call_args_list:
+                to_host = call.args[1] == ["host@example.com"]
+                self.assertEqual("booking_id" in call.kwargs, not to_host, call.args[0])
+                if not to_host:
+                    self.assertEqual(call.kwargs["booking_id"], str(self.booking.id))
+
+    def test_the_host_sees_unreachable_addresses_on_the_booking_list(self, delay):
+        self.booking.undeliverable_emails = "sam@gmial.com"
+        self.booking.save(update_fields=["undeliverable_emails"])
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(self.host)
+        response = client.get("/api/v1/event/search/", {"q": "intro"})
+        [found] = response.json()["data"]["bookings"]
+        self.assertEqual(found["undeliverable_emails"], ["sam@gmial.com"])

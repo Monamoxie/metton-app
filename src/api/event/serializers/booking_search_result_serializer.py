@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from event.enums import BookingStatus
-from event.services import BookingInviteService
+from event.services import BookingDeliveryService, BookingInviteService
 
 
 class BookingSearchResultSerializer(serializers.Serializer):
@@ -17,6 +17,7 @@ class BookingSearchResultSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=BookingStatus.options())
     is_recurring = serializers.SerializerMethodField()
     attendees = serializers.SerializerMethodField()
+    undeliverable_emails = serializers.SerializerMethodField()
     host = serializers.CharField(source="user.name")
     calendar = serializers.SerializerMethodField()
 
@@ -25,6 +26,9 @@ class BookingSearchResultSerializer(serializers.Serializer):
 
     def get_attendees(self, booking):
         return BookingInviteService.guest_emails(booking)
+
+    def get_undeliverable_emails(self, booking):
+        return BookingDeliveryService.addresses(booking)
 
     def get_calendar(self, booking) -> dict:
         calendar = booking.calendar

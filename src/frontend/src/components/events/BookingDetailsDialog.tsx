@@ -57,6 +57,7 @@ function Details({
 }: Omit<BookingDetailsDialogProps, "booking" | "isMobile"> & { booking: CalendarBooking }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const repeat = describeRepeat(booking);
+  const unreachable = booking.undeliverable_emails ?? [];
   const hostLocal = dayjs(booking.start).format("Z");
 
   return (
@@ -104,6 +105,12 @@ function Details({
           <Typography variant="body2">No guest email</Typography>
         )}
       </Row>
+      {unreachable.length > 0 && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          We couldn&apos;t reach {unreachable.join(", ")}. The address may have a typo or no longer
+          exist, so the booking email never arrived. Contact your guest another way.
+        </Alert>
+      )}
       {booking.note && (
         <Row label="Note from the guest">
           <Typography variant="body2" sx={{ fontStyle: "italic" }}>
