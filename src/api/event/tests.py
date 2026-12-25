@@ -16,7 +16,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, CalendarKind, EventTypes
-from event.models import BookingReminder, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.models import BookingReminder, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.signals import (
@@ -31,6 +31,7 @@ from event.services import (
     BookingInviteService,
     BookingManageService,
     BookingReminderService,
+    BookingThankYouService,
     BookingService,
     CalendarAccessService,
     CalendarManagementService,
@@ -4414,3 +4415,221 @@ class BookingReminderTests(TestCase):
         entry = settings.CELERY_BEAT_SCHEDULE["send-booking-reminders"]
         self.assertEqual(entry["task"], send_booking_reminders.name)
         self.assertEqual(send_booking_reminders(), 0)
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class BookingThankYouTests(TestCase):
+    """METTON-371: a thank-you a few minutes after a meeting, if host, schedule and booking agree."""
+
+    NOW = datetime(2030, 7, 1, 12, 0, tzinfo=dt_timezone.utc)
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123", name="Host Person",
+            thank_you_enabled=True, thank_you_delay_minutes=30,
+        )
+
+    def booking(self, ended_minutes_ago=40, length=30, **overrides):
+        end = self.NOW - timedelta(minutes=ended_minutes_ago)
+        start = end - timedelta(minutes=length)
+        fields = {
+            "user": self.host,
+            "title": "Intro call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": start.date(),
+            "start_time": start.time(),
+            "end_date": end.date(),
+            "end_time": end.time(),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+        }
+        fields.update(overrides)
+        return Event.objects.create(**fields)
+
+    def test_a_meeting_that_ended_past_the_wait_gets_a_thank_you_to_the_guest_only(self, delay):
+        event = self.booking(ended_minutes_ago=40)
+
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 1)
+
+        [call] = delay.call_args_list
+        self.assertEqual(call.args[1], ["guest@example.com"])
+        self.assertIn("Thanks for meeting with Host Person", call.args[0])
+        self.assertEqual(call.kwargs["booking_id"], str(event.id))
+        context = call.args[3]
+        self.assertTrue(
+            context["cta_url"].endswith(f"/meet/{self.host.public_id}?calendar={event.calendar.public_id}")
+        )
+        self.assertEqual(
+            BookingReminder.objects.filter(event=event, kind=BookingReminder.Kind.THANK_YOU).count(), 1
+        )
+
+    def test_it_waits_for_the_hosts_chosen_time(self, delay):
+        self.booking(ended_minutes_ago=20)  # wait is 30
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW + timedelta(minutes=10)), 1)
+
+    def test_nobody_is_thanked_twice(self, delay):
+        self.booking()
+        BookingThankYouService.send_due(self.NOW)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW + timedelta(minutes=5)), 0)
+        self.assertEqual(delay.call_count, 1)
+
+    def test_it_is_off_until_the_host_turns_it_on(self, delay):
+        User.objects.filter(pk=self.host.pk).update(thank_you_enabled=False)
+        self.booking()
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+        delay.assert_not_called()
+
+    def test_a_booking_can_opt_out_on_its_own(self, delay):
+        self.booking(skip_thank_you=True)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+
+    def test_a_schedule_can_opt_out_all_its_bookings(self, delay):
+        schedule = Schedule.objects.create(user=self.host, is_default=True)
+        ScheduleBookingRules.objects.create(schedule=schedule, send_thank_you=False)
+        self.booking()
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+
+    def test_a_schedule_that_allows_it_does_not_block_it(self, delay):
+        schedule = Schedule.objects.create(user=self.host, is_default=True)
+        ScheduleBookingRules.objects.create(schedule=schedule, send_thank_you=True)
+        self.booking()
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 1)
+
+    def test_only_confirmed_real_meetings_are_thanked(self, delay):
+        self.booking(status=BookingStatus.CANCELLED.value)
+        self.booking(status=BookingStatus.PENDING.value)
+        self.booking(status=BookingStatus.DECLINED.value)
+        self.booking(type=EventTypes.UNAVAILABLE.value)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+
+    def test_a_meeting_still_in_progress_is_not_thanked(self, delay):
+        self.booking(ended_minutes_ago=-10)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+
+    def test_a_meeting_long_over_is_not_thanked_late(self, delay):
+        self.booking(ended_minutes_ago=60 * 30)  # 30 hours ago, limit is 24
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+
+    def test_each_occurrence_of_a_repeating_meeting_is_thanked_once(self, delay):
+        # Every day at 10:00-10:30 UTC, first held three days ago
+        first = self.NOW - timedelta(days=3)
+        event = Event.objects.create(
+            user=self.host, title="Standup", type=EventTypes.PUBLIC.value,
+            start_date=first.date(), start_time=time(10, 0),
+            end_date=first.date(), end_time=time(10, 30), timezone="UTC",
+            attendees="guest@example.com",
+            frequency="0,1,2,3,4,5,6", end_recur=(self.NOW + timedelta(days=5)).date(),
+        )
+        # At 12:00 today's 10:30 end is 90 minutes old; yesterday's is over a day old
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 1)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+        # The next day's meeting is thanked the next day, once
+        self.assertEqual(BookingThankYouService.send_due(self.NOW + timedelta(days=1)), 1)
+        self.assertEqual(
+            BookingReminder.objects.filter(event=event, kind=BookingReminder.Kind.THANK_YOU).count(), 2
+        )
+
+    def test_a_reminder_and_a_thank_you_for_the_same_time_do_not_block_each_other(self, delay):
+        event = self.booking()
+        start = event.start_at
+        BookingReminder.objects.create(event=event, occurrence_start=start, kind=BookingReminder.Kind.REMINDER)
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 1)
+
+    def test_a_failure_to_queue_is_retried(self, delay):
+        event = self.booking()
+        delay.side_effect = ConnectionError("broker down")
+        self.assertEqual(BookingThankYouService.send_due(self.NOW), 0)
+        self.assertFalse(BookingReminder.objects.filter(event=event).exists())
+        delay.side_effect = None
+        self.assertEqual(BookingThankYouService.send_due(self.NOW + timedelta(minutes=5)), 1)
+
+    def test_the_scheduled_task_is_wired_to_beat(self, delay):
+        from django.conf import settings
+        from event.tasks import send_booking_thank_yous
+
+        self.assertEqual(
+            settings.CELERY_BEAT_SCHEDULE["send-booking-thank-yous"]["task"], send_booking_thank_yous.name
+        )
+        self.assertEqual(send_booking_thank_yous(), 0)
+
+
+class ThankYouSettingsTests(APITestCase):
+    """The host's switch and wait time, the schedule's switch, and the per-booking switch."""
+
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123", name="Host")
+        self.client.force_authenticate(self.host)
+
+    def booking(self, user=None):
+        return Event.objects.create(
+            user=user or self.host, title="Call", type=EventTypes.PUBLIC.value,
+            start_date=date(2030, 7, 1), start_time=time(9, 0),
+            end_date=date(2030, 7, 1), end_time=time(9, 30),
+            timezone="UTC", attendees="guest@example.com",
+        )
+
+    def test_it_starts_off_with_a_30_minute_wait(self):
+        data = self.client.get("/api/v1/identity/user/profile").json()["data"]
+        self.assertEqual(data["thank_you_enabled"], False)
+        self.assertEqual(data["thank_you_delay_minutes"], 30)
+
+    def test_the_host_turns_it_on_and_picks_a_wait_between_5_and_60_minutes(self):
+        for minutes in (5, 45, 60):
+            response = self.client.patch(
+                "/api/v1/identity/user/profile",
+                {"thank_you_enabled": True, "thank_you_delay_minutes": minutes},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 200, minutes)
+        self.host.refresh_from_db()
+        self.assertTrue(self.host.thank_you_enabled)
+        self.assertEqual(self.host.thank_you_delay_minutes, 60)
+
+    def test_a_wait_outside_5_to_60_minutes_is_refused(self):
+        for minutes in (0, 4, 61, 1440, -5):
+            response = self.client.patch(
+                "/api/v1/identity/user/profile", {"thank_you_delay_minutes": minutes}, format="json"
+            )
+            self.assertEqual(response.status_code, 400, minutes)
+        self.host.refresh_from_db()
+        self.assertEqual(self.host.thank_you_delay_minutes, 30)
+
+    def test_the_schedule_switch_is_saved_and_returned(self):
+        response = self.client.patch(
+            "/api/v1/event/schedule/", {"booking_rules": {"send_thank_you": False}}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        rules = response.json()["data"]["schedule"]["booking_rules"]
+        self.assertFalse(rules["send_thank_you"])
+
+    def test_the_host_turns_it_off_and_on_for_one_booking(self):
+        booking = self.booking()
+        url = f"/api/v1/event/bookings/{booking.id}/thank-you/"
+
+        response = self.client.patch(url, {"skip": True}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["data"]["booking"]["skip_thank_you"])
+        booking.refresh_from_db()
+        self.assertTrue(booking.skip_thank_you)
+
+        self.client.patch(url, {"skip": False}, format="json")
+        booking.refresh_from_db()
+        self.assertFalse(booking.skip_thank_you)
+
+    def test_someone_elses_booking_cannot_be_changed(self):
+        other = User.objects.create_user(email="other@example.com", password="password123")
+        booking = self.booking(user=other)
+        response = self.client.patch(
+            f"/api/v1/event/bookings/{booking.id}/thank-you/", {"skip": True}, format="json"
+        )
+        self.assertEqual(response.status_code, 404)
+        booking.refresh_from_db()
+        self.assertFalse(booking.skip_thank_you)
+
+    def test_the_skip_value_is_required_and_signed_out_visitors_are_refused(self):
+        booking = self.booking()
+        url = f"/api/v1/event/bookings/{booking.id}/thank-you/"
+        self.assertEqual(self.client.patch(url, {}, format="json").status_code, 422)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.patch(url, {"skip": True}, format="json").status_code, 401)

@@ -15,6 +15,7 @@ from .create_booking_view import CreateBookingView
 from .calendar_view import CalendarView
 from .booking_decision_view import BookingDecisionView
 from .booking_cancel_view import BookingCancelView
+from .booking_thank_you_view import BookingThankYouView
 from .managed_booking_view import ManagedBookingView
 from .managed_booking_cancel_view import ManagedBookingCancelView
 from .managed_booking_reschedule_view import ManagedBookingRescheduleView

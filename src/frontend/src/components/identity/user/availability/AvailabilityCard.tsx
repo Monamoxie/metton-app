@@ -54,6 +54,7 @@ const DEFAULT_RULES: BookingRules = {
   daily_booking_limit: null,
   allow_multiple_per_slot: false,
   requires_approval: false,
+  send_thank_you: true,
 };
 
 type DayRange = { start_time: string; end_time: string };
@@ -497,12 +498,23 @@ export default function AvailabilityCard({ calendarId }: { calendarId?: string }
           <SettingsRow
             label="Require approval"
             description="New bookings wait for you to accept or decline them. Guests are emailed either way, and the calendar invite is only sent once you accept. A requested time stays open to other guests until then."
-            last
           >
             <Switch
               checked={rules.requires_approval}
               onChange={(e) => setRules({ ...rules, requires_approval: e.target.checked })}
               slotProps={{ input: { "aria-label": "Require approval" } }}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Thank-you emails"
+            description="Thank guests by email after a meeting on this schedule. This only applies if you have turned thank-you emails on in your profile; you can also switch it off for a single booking."
+            last
+          >
+            <Switch
+              checked={rules.send_thank_you ?? true}
+              onChange={(e) => setRules({ ...rules, send_thank_you: e.target.checked })}
+              slotProps={{ input: { "aria-label": "Thank-you emails" } }}
             />
           </SettingsRow>
         </Card>

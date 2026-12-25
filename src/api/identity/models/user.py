@@ -1,4 +1,5 @@
 import uuid
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.contrib.auth.models import AbstractUser, BaseUserManager, BaseUserManager
 
@@ -71,6 +72,14 @@ class User(AbstractUser):
     width_field = models.IntegerField(default=180, null=True, blank=True)
     email_verified = models.BooleanField(default=False, blank=False, null=False)
     email_verified_at = models.DateTimeField(blank=True, null=True)
+
+    # A short thank-you email to each guest after a meeting. Off until the host turns it on;
+    # a schedule or a single booking can still opt out (see BookingThankYouService).
+    thank_you_enabled = models.BooleanField(default=False)
+    # How long after the meeting ends it goes out
+    thank_you_delay_minutes = models.PositiveSmallIntegerField(
+        default=30, validators=[MinValueValidator(5), MaxValueValidator(60)]
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []

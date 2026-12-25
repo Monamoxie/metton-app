@@ -11,3 +11,4 @@ class ScheduleBookingRulesSerializer(serializers.Serializer):
     )
     allow_multiple_per_slot = serializers.BooleanField(required=False)
     requires_approval = serializers.BooleanField(required=False)
+    send_thank_you = serializers.BooleanField(required=False)

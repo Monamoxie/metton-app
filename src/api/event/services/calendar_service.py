@@ -59,6 +59,7 @@ class CalendarService:
                         "repeat_days": repeat_days,
                         "repeat_until": booking.end_recur if is_recurring else None,
                         "status": booking.status,
+                        "skip_thank_you": booking.skip_thank_you,
                     }
                 )
 

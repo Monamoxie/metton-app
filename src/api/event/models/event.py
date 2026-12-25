@@ -39,6 +39,8 @@ class Event(models.Model):
     # Guest addresses the mail server refused outright, so they never got our emails.
     # Comma separated, like attendees; the host is told once per address.
     undeliverable_emails = models.TextField(blank=True, default="")
+    # true = the host turned the thank-you email off for this booking (all of a repeating one)
+    skip_thank_you = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     end_recur = models.DateField("end_recur", blank=True, null=True)
 

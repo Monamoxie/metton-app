@@ -154,6 +154,35 @@ describe("AvailabilityCard", () => {
     });
   });
 
+  it("saves the thank-you switch for the schedule, on unless it was turned off", async () => {
+    vi.mocked(ScheduleService.getSchedule).mockResolvedValue(scheduleResponse as any);
+    vi.mocked(ScheduleService.updateSchedule).mockResolvedValue({
+      code: 200,
+      message: "Updated",
+      errors: null,
+      data: null,
+    } as any);
+
+    render(<AvailabilityCard />);
+    await screen.findByText("Monday");
+
+    const thanks = screen.getByRole("checkbox", { name: "Thank-you emails" });
+    expect(thanks).toBeChecked();
+
+    const user = userEvent.setup();
+    await user.click(thanks);
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(ScheduleService.updateSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          booking_rules: expect.objectContaining({ send_thank_you: false }),
+        }),
+        undefined
+      );
+    });
+  });
+
   it("shows an inline error when saving fails", async () => {
     vi.mocked(ScheduleService.getSchedule).mockResolvedValue(scheduleResponse as any);
     vi.mocked(ScheduleService.updateSchedule).mockResolvedValue({

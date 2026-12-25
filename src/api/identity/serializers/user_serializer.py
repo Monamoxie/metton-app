@@ -30,7 +30,9 @@ class UserSerializer(serializers.ModelSerializer):
             "profile_summary",
             "profile_photo",
             "date_joined",
-            "email_verified"
+            "email_verified",
+            "thank_you_enabled",
+            "thank_you_delay_minutes",
         ]
         read_only_fields = [
             "id",

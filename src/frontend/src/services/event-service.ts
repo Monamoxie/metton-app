@@ -136,6 +136,26 @@ export const declineBooking = (bookingId: string) =>
 export const cancelBooking = (bookingId: string) =>
   decideBooking(bookingId, "cancel");
 
+// -- Turn the after-meeting thank-you email off (skip) or back on for one booking --
+export const setBookingThankYou = async (
+  bookingId: string,
+  skip: boolean
+): Promise<ApiResponse> => {
+  try {
+    const response = await axiosClient.patch(
+      `/event/bookings/${bookingId}/thank-you/`,
+      { skip },
+      { headers: Utils.getAuthApiHeader() }
+    );
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
+
 // -- The host's next bookings, one per booking, soonest first --
 export const getUpcomingBookings = async (
   limit = 10,

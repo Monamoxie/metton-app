@@ -17,6 +17,7 @@ export interface CalendarBooking {
   end: string;
   attendees: string[];
   undeliverable_emails?: string[]; // guest addresses our emails could not reach
+  skip_thank_you?: boolean; // the host turned the thank-you email off for this booking
   note: string;
   timezone: string;
   is_recurring: boolean;

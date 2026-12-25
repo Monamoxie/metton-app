@@ -18,6 +18,8 @@ class ScheduleBookingRules(models.Model):
     allow_multiple_per_slot = models.BooleanField(default=False)
     # true = new bookings start PENDING until the host accepts or declines them.
     requires_approval = models.BooleanField(default=False)
+    # false = no thank-you emails for bookings on this schedule, whatever the host's own setting
+    send_thank_you = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

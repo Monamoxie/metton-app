@@ -75,7 +75,9 @@ class BookingReminderService:
         for event, start, end in cls.due(now):
             try:
                 with transaction.atomic():
-                    reminder = BookingReminder.objects.create(event=event, occurrence_start=start)
+                    reminder = BookingReminder.objects.create(
+                        event=event, occurrence_start=start, kind=BookingReminder.Kind.REMINDER
+                    )
             except IntegrityError:
                 continue  # already reminded, possibly by another worker a moment ago
 

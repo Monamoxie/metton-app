@@ -44,6 +44,8 @@ export interface UserProfile {
   profile_photo: null | string;
   date_joined: Date;
   email_verified: boolean;
+  thank_you_enabled?: boolean; // email guests a thank-you after each meeting
+  thank_you_delay_minutes?: number; // 5 to 60
 }
 
 export interface UserProfileCardProps {

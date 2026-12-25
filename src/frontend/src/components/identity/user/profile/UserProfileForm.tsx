@@ -6,7 +6,9 @@ import {
   Button,
   Card,
   FormControl,
+  FormControlLabel,
   FormLabel,
+  Switch,
   TextField,
   Typography,
   Stack,
@@ -24,6 +26,9 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import UploadIcon from "@mui/icons-material/CloudUpload";
 import Tooltip from "@mui/material/Tooltip";
 import SuccessDisplay from "@/components/SuccessDisplay";
+
+export const THANK_YOU_MIN_MINUTES = 5;
+export const THANK_YOU_MAX_MINUTES = 60;
 
 export interface UserProfileFormProps {
   user: UserProfile;
@@ -46,6 +51,19 @@ export default function UserProfileForm({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
+  // The after-meeting thank-you email: on or off, and how many minutes after the meeting
+  const [thankYou, setThankYou] = useState(user.thank_you_enabled ?? false);
+  const [thankYouDelay, setThankYouDelay] = useState(
+    String(user.thank_you_delay_minutes ?? 30)
+  );
+  const delayNumber = Number(thankYouDelay);
+  const delayError =
+    thankYouDelay.trim() === "" ||
+    !Number.isInteger(delayNumber) ||
+    delayNumber < THANK_YOU_MIN_MINUTES ||
+    delayNumber > THANK_YOU_MAX_MINUTES
+      ? `Enter a whole number from ${THANK_YOU_MIN_MINUTES} to ${THANK_YOU_MAX_MINUTES}`
+      : "";
 
   const {
     register,
@@ -73,11 +91,18 @@ export default function UserProfileForm({
   }, [selectedFile]);
 
   const onSubmit: SubmitHandler<ProfileUpdateInputs> = async (data) => {
+    // A wait that is not valid only matters while the emails are on
+    if (thankYou && delayError) return;
     const formData = new FormData();
     formData.append("name", data.name);
     formData.append("company", data.company || "");
     formData.append("position", data.position || "");
     formData.append("profile_summary", data.profile_summary || "");
+    formData.append("thank_you_enabled", thankYou ? "true" : "false");
+    formData.append(
+      "thank_you_delay_minutes",
+      String(delayError ? user.thank_you_delay_minutes ?? 30 : delayNumber)
+    );
     if (selectedFile) formData.append("profile_photo", selectedFile);
     if (removePhoto) formData.append("remove_profile_photo", "true");
 
@@ -210,6 +235,42 @@ export default function UserProfileForm({
             variant="outlined"
           />
         </FormControl>
+
+        {/* Thank-you emails */}
+        <Box sx={{ mb: 3 }}>
+          <FormLabel>After-meeting thank-you email</FormLabel>
+          <Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={thankYou}
+                  onChange={(e) => setThankYou(e.target.checked)}
+                  slotProps={{ input: { "aria-label": "Send thank-you emails" } }}
+                />
+              }
+              label="Email guests a thank-you after each meeting"
+            />
+          </Box>
+          <TextField
+            label="Send after (minutes)"
+            type="number"
+            value={thankYouDelay}
+            onChange={(e) => setThankYouDelay(e.target.value)}
+            disabled={!thankYou}
+            error={thankYou && !!delayError}
+            helperText={
+              thankYou && delayError
+                ? delayError
+                : "How long after the meeting ends, from 5 to 60 minutes."
+            }
+            slotProps={{ htmlInput: { min: THANK_YOU_MIN_MINUTES, max: THANK_YOU_MAX_MINUTES } }}
+            sx={{ mt: 1, maxWidth: 260 }}
+          />
+          <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "text.secondary" }}>
+            You can switch it off for a whole schedule under Availability, or for a single booking
+            from its details.
+          </Typography>
+        </Box>
 
         {/* Submit Button */}
         <Button type="submit" variant="contained" disabled={processing}>

@@ -5,6 +5,7 @@ from .booking_service import BookingService
 from .booking_invite_service import BookingInviteService
 from .booking_delivery_service import BookingDeliveryService
 from .booking_reminder_service import BookingReminderService
+from .booking_thank_you_service import BookingThankYouService
 from .booking_occurrence_service import BookingOccurrenceService
 from .calendar_service import CalendarService
 from .booking_manage_service import BookingManageService
@@ -22,6 +23,7 @@ __all__ = [
     "BookingInviteService",
     "BookingDeliveryService",
     "BookingReminderService",
+    "BookingThankYouService",
     "BookingOccurrenceService",
     "CalendarService",
     "BookingManageService",

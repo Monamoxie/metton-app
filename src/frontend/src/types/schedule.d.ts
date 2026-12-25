@@ -19,6 +19,7 @@ export interface BookingRules {
   daily_booking_limit: number | null;
   allow_multiple_per_slot: boolean;
   requires_approval: boolean;
+  send_thank_you?: boolean; // false = no thank-you emails for this schedule
 }
 
 export interface Schedule {

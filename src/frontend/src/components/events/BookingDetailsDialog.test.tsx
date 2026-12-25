@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import BookingDetailsDialog from "./BookingDetailsDialog";
 import { CalendarBooking } from "@/types/event";
 
@@ -16,6 +17,8 @@ const booking: CalendarBooking = {
   status: "confirmed",
 };
 
+const onThankYouChange = vi.fn();
+
 const show = (overrides: Partial<CalendarBooking> = {}) =>
   render(
     <BookingDetailsDialog
@@ -27,6 +30,7 @@ const show = (overrides: Partial<CalendarBooking> = {}) =>
       onAccept={vi.fn()}
       onDecline={vi.fn()}
       onCancel={vi.fn()}
+      onThankYouChange={onThankYouChange}
     />
   );
 
@@ -45,5 +49,26 @@ describe("BookingDetailsDialog", () => {
   it("shows no warning when the server sent no list at all", () => {
     show();
     expect(screen.queryByText(/couldn't reach/)).not.toBeInTheDocument();
+  });
+
+  it("lets the host switch the thank-you email off for this booking", async () => {
+    show();
+    const toggle = screen.getByRole("switch", { name: /thank-you after this meeting/ });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(onThankYouChange).toHaveBeenCalledWith(expect.objectContaining({ booking_id: "b1" }), true);
+  });
+
+  it("shows it as off when the booking opted out, and can switch it back on", async () => {
+    show({ skip_thank_you: true });
+    const toggle = screen.getByRole("switch", { name: /thank-you after this meeting/ });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(onThankYouChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  });
+
+  it("offers the switch only for confirmed bookings", () => {
+    show({ status: "pending" });
+    expect(screen.queryByRole("switch", { name: /thank-you after this meeting/ })).not.toBeInTheDocument();
   });
 });

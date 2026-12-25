@@ -301,6 +301,37 @@ def send_booking_reminder_emails(event: Event, start, end) -> bool:
     return True
 
 
+def send_booking_thank_you_email(event: Event, start, end) -> bool:
+    """Thank the guest after a meeting, with a link to book again. Guest only. `start` and `end`
+    are the occurrence that just ended (UTC). Returns False when it could not be queued."""
+    from dashboard.tasks import email_sender
+
+    try:
+        context = _booking_context(event)
+        guests = BookingInviteService.guest_emails(event)
+        email_sender.delay(
+            f"Thanks for meeting with {context['host_name']}",
+            guests,
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "Thank you!",
+                "message": f"Thanks for meeting with {context['host_name']}. "
+                "It was great to connect. If you'd like to book another time, use the link below.",
+                "when": _describe_window(start, end, event.timezone),
+                "cta_url": f"{settings.FRONTEND_BASE_URL}/meet/{event.user.public_id}"
+                f"?calendar={event.calendar.public_id}",
+                "cta_label": "Book another time",
+            },
+            booking_id=str(event.id),
+        )
+    except Exception:
+        logger.exception("Failed to queue the thank-you email for %s", event.id)
+        return False
+
+    return True
+
+
 def send_guest_unreachable_email(event: Event, addresses: list) -> bool:
     """Tell the host that the mail server refused a guest's address, so they can reach the
     guest another way. This email goes to the host only and carries no booking_id, so if it

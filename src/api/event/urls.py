@@ -4,6 +4,7 @@ from event.views import (
     BookingCancelView,
     BookingDecisionView,
     BookingSearchView,
+    BookingThankYouView,
     BookingView,
     CalendarBlockDetailView,
     CalendarBlockView,
@@ -62,6 +63,11 @@ urlpatterns = [
         "bookings/<uuid:booking_id>/cancel/",
         BookingCancelView.as_view(),
         name="booking-cancel",
+    ),
+    path(
+        "bookings/<uuid:booking_id>/thank-you/",
+        BookingThankYouView.as_view(),
+        name="booking-thank-you",
     ),
     path("manage/<str:token>/", ManagedBookingView.as_view(), name="managed-booking"),
     path(

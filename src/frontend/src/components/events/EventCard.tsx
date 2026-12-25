@@ -218,6 +218,26 @@ export default function EventCard() {
     }
   };
 
+  const changeThankYou = async (booking: CalendarBooking, skip: boolean) => {
+    setBusyBookingId(booking.booking_id);
+    setDecisionError(null);
+    try {
+      const response = await EventService.setBookingThankYou(booking.booking_id, skip);
+      if (response.code !== 200) {
+        setDecisionError(response.message || "Unable to change this booking.");
+        return;
+      }
+      // Every occurrence of a repeating booking shares the setting; keep the open dialog in step
+      const change = (b: CalendarBooking) =>
+        b.booking_id === booking.booking_id ? { ...b, skip_thank_you: skip } : b;
+      setBookings((all) => all.map(change));
+      setUpcoming((all) => all.map(change));
+      setSelectedBooking((current) => (current ? change(current) : current));
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
+
   const decide = async (
     booking: CalendarBooking,
     action: "accept" | "decline"
@@ -405,6 +425,7 @@ export default function EventCard() {
         onAccept={(booking) => decide(booking, "accept")}
         onDecline={(booking) => decide(booking, "decline")}
         onCancel={cancelBooking}
+        onThankYouChange={changeThankYou}
       />
 
       {/* todo::: rename to CalendarMenu ???  */}

@@ -6,8 +6,10 @@ import {
   Dialog,
   DialogContent,
   Drawer,
+  FormControlLabel,
   IconButton,
   Stack,
+  Switch,
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -26,6 +28,7 @@ interface BookingDetailsDialogProps {
   onAccept: (booking: CalendarBooking) => void;
   onDecline: (booking: CalendarBooking) => void;
   onCancel: (booking: CalendarBooking) => void;
+  onThankYouChange?: (booking: CalendarBooking, skip: boolean) => void;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -54,6 +57,7 @@ function Details({
   onAccept,
   onDecline,
   onCancel,
+  onThankYouChange,
 }: Omit<BookingDetailsDialogProps, "booking" | "isMobile"> & { booking: CalendarBooking }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const repeat = describeRepeat(booking);
@@ -110,6 +114,23 @@ function Details({
           We couldn&apos;t reach {unreachable.join(", ")}. The address may have a typo or no longer
           exist, so the booking email never arrived. Contact your guest another way.
         </Alert>
+      )}
+      {booking.status === "confirmed" && onThankYouChange && (
+        <Row label="Thank-you email">
+          <FormControlLabel
+            control={
+              <Switch
+                checked={!booking.skip_thank_you}
+                disabled={busy}
+                onChange={(e) => onThankYouChange(booking, !e.target.checked)}
+              />
+            }
+            label="Email the guest a thank-you after this meeting"
+          />
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+            Only sent if thank-you emails are on in your profile and for this schedule.
+          </Typography>
+        </Row>
       )}
       {booking.note && (
         <Row label="Note from the guest">

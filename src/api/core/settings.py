@@ -274,11 +274,18 @@ CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL")
 
 # How long before a booking its guest and host are reminded
 REMINDER_LEAD_HOURS = int(os.environ.get("REMINDER_LEAD_HOURS", "24"))
+# A thank-you email is only sent for a meeting that ended no more than this long ago, so a
+# long outage does not end in thanks arriving days late
+THANK_YOU_MAX_AGE_HOURS = int(os.environ.get("THANK_YOU_MAX_AGE_HOURS", "24"))
 # Celery beat: the scheduler that triggers recurring tasks
 CELERY_BEAT_SCHEDULE = {
     "send-booking-reminders": {
         "task": "event.tasks.send_booking_reminders",
         "schedule": 300.0,  # every 5 minutes
+    },
+    "send-booking-thank-yous": {
+        "task": "event.tasks.send_booking_thank_yous",
+        "schedule": 300.0,
     },
 }
 
