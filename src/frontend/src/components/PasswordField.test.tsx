@@ -18,9 +18,9 @@ describe("PasswordField", () => {
 
   it("keeps what was typed when toggling", async () => {
     render(<PasswordField label="Password" />);
-    await userEvent.type(screen.getByLabelText("Password"), "s3cret");
+    await userEvent.type(screen.getByLabelText("Password"), "typed text");
     await userEvent.click(screen.getByRole("button", { name: "Show password" }));
-    expect(screen.getByLabelText("Password")).toHaveValue("s3cret");
+    expect(screen.getByLabelText("Password")).toHaveValue("typed text");
   });
 
   it("passes the usual TextField props through", () => {
