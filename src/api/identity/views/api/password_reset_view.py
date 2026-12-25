@@ -10,6 +10,7 @@ from identity.serializers import (
     PasswordResetSerializer,
 )
 from identity.services import UserService
+from identity.utils import send_password_changed_email
 from identity.services.verification_token_service import VerificationTokenService
 
 
@@ -32,10 +33,11 @@ class PasswordResetView(GenericAPIView):
             ):
                 vt_service.destroy(serializer.validated_data["token"])
 
-                UserService.update_password(
+                user = UserService.update_password(
                     user=token_validation.user,
                     password=serializer.validated_data["password"],
                 )
+                send_password_changed_email(user)
                 return Response(
                     {"reset": MessageBag.CREATED_SUCCESSFULLY.format(data="Password")},
                     status=status.HTTP_200_OK,

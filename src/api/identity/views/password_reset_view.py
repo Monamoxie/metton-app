@@ -17,6 +17,7 @@ from django.contrib.auth.forms import SetPasswordForm
 from django.contrib import messages
 from django.shortcuts import redirect
 from core.utils import get_template_path
+from identity.utils import send_password_changed_email
 
 
 class PasswordResetView(GuestOnlyMixin, FormView):
@@ -85,8 +86,7 @@ class PasswordResetView(GuestOnlyMixin, FormView):
         form.save()
         self.service.destroy(self.token)
 
-        template = get_template_path("identity", "emails/password_updated.email.html")
-        email_sender.delay("Password Updated!", [self.user.email], template, {})
+        send_password_changed_email(self.user)
 
         messages.success(self.request, "Password reset successful. You can now login")
         return redirect(self.success_url)

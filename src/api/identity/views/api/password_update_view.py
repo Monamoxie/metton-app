@@ -4,6 +4,7 @@ from rest_framework.response import Response
 
 from core.message_bag import MessageBag
 from identity.serializers import PasswordUpdateSerializer
+from identity.utils import send_password_changed_email
 
 
 class PasswordUpdateView(UpdateAPIView):
@@ -19,7 +20,7 @@ class PasswordUpdateView(UpdateAPIView):
 
         if serializer.is_valid():
             serializer.save()
-            # TODO ::: send an email notification letting them know of this action
+            send_password_changed_email(instance)
             return Response(
                 {"_message": MessageBag.UPDATED_SUCCESSFULLY.format(data="Password")}
             )
