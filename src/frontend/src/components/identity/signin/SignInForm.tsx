@@ -6,6 +6,7 @@ import { Card, Checkbox, FormControlLabel, Link, Stack } from "@mui/material";
 import FormLabel from "@mui/material/FormLabel";
 import FormControl from "@mui/material/FormControl";
 import TextField from "@mui/material/TextField";
+import PasswordField from "@/components/PasswordField";
 import Typography from "@mui/material/Typography";
 import { IDENTITY_FORM_CARD_CSS } from "@/styles/modules/identity.css";
 import { useForm, SubmitHandler } from "react-hook-form";
@@ -121,12 +122,11 @@ const SignInFormCard: React.FC<SetIsFinishedProps> = ({ setIsFinished }) => {
               Forgot your password?
             </Link>
           </Box>
-          <TextField
+          <PasswordField
             {...register("password")}
             error={!!errors.password}
             helperText={(errors.password?.message as string) || ""}
             placeholder="••••••"
-            type="password"
             id="password"
             autoComplete="current-password"
             required

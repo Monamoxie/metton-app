@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import PasswordField from "@/components/PasswordField";
 import {
   Box,
   Button,
@@ -77,12 +78,11 @@ export default function PasswordUpdateForm() {
       >
         <FormControl fullWidth sx={{ mb: 3 }}>
           <FormLabel>Current Password</FormLabel>
-          <TextField
+          <PasswordField
             {...register("current_password")}
             error={!!errors.current_password}
             helperText={errors.current_password?.message}
             variant="outlined"
-            type="password"
             id="current-password"
             required
             sx={{ ariaLabel: "current-password" }}
@@ -91,12 +91,11 @@ export default function PasswordUpdateForm() {
 
         <FormControl fullWidth sx={{ mb: 3 }}>
           <FormLabel>New Password</FormLabel>
-          <TextField
+          <PasswordField
             {...register("new_password")}
             error={!!errors.new_password}
             helperText={errors.new_password?.message}
             variant="outlined"
-            type="password"
             id="new-password"
             required
             sx={{ ariaLabel: "new-password" }}
@@ -105,12 +104,11 @@ export default function PasswordUpdateForm() {
 
         <FormControl fullWidth sx={{ mb: 5 }}>
           <FormLabel>Confirm New Password</FormLabel>
-          <TextField
+          <PasswordField
             {...register("confirm_new_password")}
             error={!!errors.confirm_new_password}
             helperText={errors.confirm_new_password?.message}
             variant="outlined"
-            type="password"
             id="confirm-new-password"
             required
             sx={{ ariaLabel: "confirm-new-password" }}

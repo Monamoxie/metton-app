@@ -7,6 +7,7 @@ import { Card, Link, Stack } from "@mui/material";
 import FormLabel from "@mui/material/FormLabel";
 import FormControl from "@mui/material/FormControl";
 import TextField from "@mui/material/TextField";
+import PasswordField from "@/components/PasswordField";
 import Typography from "@mui/material/Typography";
 import { IDENTITY_FORM_CARD_CSS } from "@/styles/modules/identity.css";
 import { useForm, SubmitHandler } from "react-hook-form";
@@ -88,12 +89,11 @@ export default function PasswordResetForm({
             <Box className="password-label-wrap">
               <FormLabel htmlFor="password">Password</FormLabel>
             </Box>
-            <TextField
+            <PasswordField
               {...register("password")}
               error={!!errors.password}
               helperText={(errors.password?.message as string) || ""}
               placeholder="••••••"
-              type="password"
               id="password"
               autoComplete="current-password"
               required
@@ -103,7 +103,7 @@ export default function PasswordResetForm({
 
           <FormControl>
             <FormLabel htmlFor="password-conf">Re-enter Password</FormLabel>
-            <TextField
+            <PasswordField
               {...register("password_confirmation")}
               error={!!errors.password_confirmation}
               helperText={
@@ -111,7 +111,6 @@ export default function PasswordResetForm({
               }
               name="password_confirmation"
               placeholder="••••••"
-              type="password"
               id="password-confirmation"
               autoComplete="confirm-password"
               required

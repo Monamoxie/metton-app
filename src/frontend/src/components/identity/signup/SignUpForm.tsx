@@ -8,6 +8,7 @@ import {
 import FormLabel from "@mui/material/FormLabel";
 import FormControl from "@mui/material/FormControl";
 import TextField from "@mui/material/TextField";
+import PasswordField from "@/components/PasswordField";
 import Typography from "@mui/material/Typography";
 import { useForm, SubmitHandler } from "react-hook-form";
 import { signupSchema } from "@/schemas/identity-schemas";
@@ -113,12 +114,11 @@ const SignUpForm: React.FC<SetIsFinishedProps> = ({ setIsFinished }) => {
           <Box className="password-label-wrap">
             <FormLabel htmlFor="password1">Password</FormLabel>
           </Box>
-          <TextField
+          <PasswordField
             {...register("password1")}
             error={!!errors.password1}
             helperText={(errors.password1?.message as string) || ""}
             placeholder="*******"
-            type="password"
             id="password1"
             required
             sx={{ ariaLabel: "password1" }}
@@ -126,13 +126,12 @@ const SignUpForm: React.FC<SetIsFinishedProps> = ({ setIsFinished }) => {
         </FormControl>
         <FormControl>
           <FormLabel htmlFor="password2">Re-enter Password</FormLabel>
-          <TextField
+          <PasswordField
             {...register("password2")}
             error={!!errors.password2}
             helperText={(errors.password2?.message as string) || ""}
             name="password2"
             placeholder="*******"
-            type="password"
             id="password2"
             required
             sx={{ ariaLabel: "password2" }}
