@@ -260,6 +260,47 @@ def send_booking_rescheduled_emails(event: Event) -> bool:
     return True
 
 
+def send_booking_reminder_emails(event: Event, start, end) -> bool:
+    """Remind the guest and the host of a booking coming up. `start` and `end` are the
+    occurrence being reminded about (UTC), which for a repeating booking is not the first one.
+    Returns False when the emails could not be queued, so the caller can try again later."""
+    from dashboard.tasks import email_sender
+
+    try:
+        host = event.user
+        context = _booking_context(event)
+
+        email_sender.delay(
+            f"Reminder: {context['title']}",
+            BookingInviteService.guest_emails(event),
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "Your booking is coming up",
+                "message": f"A reminder of your booking with {context['host_name']}.",
+                "when": _describe_window(start, end, event.timezone),
+                "manage_url": BookingManageService.manage_url(event),
+            },
+            booking_id=str(event.id),
+        )
+        email_sender.delay(
+            f"Reminder: {context['title']}",
+            [host.email],
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "heading": "You have a booking coming up",
+                "message": f"A reminder of your booking with {context['guest_emails']}.",
+                "when": _describe_window(start, end, _host_timezone(event)),
+            },
+        )
+    except Exception:
+        logger.exception("Failed to queue booking reminder emails for %s", event.id)
+        return False
+
+    return True
+
+
 def send_guest_unreachable_email(event: Event, addresses: list) -> bool:
     """Tell the host that the mail server refused a guest's address, so they can reach the
     guest another way. This email goes to the host only and carries no booking_id, so if it
@@ -312,8 +353,13 @@ def _host_timezone(event: Event) -> str:
 
 
 def _describe_when(event: Event, timezone_name: str) -> str:
-    display_tz = ZoneInfo(timezone_name)
     start, end = BookingInviteService.first_occurrence_window(event)
+    return _describe_window(start, end, timezone_name)
+
+
+def _describe_window(start, end, timezone_name: str) -> str:
+    """"Tuesday, 8 January 2030, 10:00 – 10:30 (Europe/Lisbon)" for any start and end."""
+    display_tz = ZoneInfo(timezone_name)
     start, end = start.astimezone(display_tz), end.astimezone(display_tz)
 
     if start.date() == end.date():

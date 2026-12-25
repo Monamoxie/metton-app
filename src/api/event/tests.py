@@ -11,12 +11,12 @@ from django.utils import timezone
 from icalendar import Calendar
 
 from django.apps import apps as real_apps
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, CalendarKind, EventTypes
-from event.models import Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.models import BookingReminder, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.signals import (
@@ -30,6 +30,7 @@ from event.services import (
     AvailabilityService,
     BookingInviteService,
     BookingManageService,
+    BookingReminderService,
     BookingService,
     CalendarAccessService,
     CalendarManagementService,
@@ -4277,3 +4278,139 @@ class UnreachableGuestTests(TestCase):
         response = client.get("/api/v1/event/search/", {"q": "intro"})
         [found] = response.json()["data"]["bookings"]
         self.assertEqual(found["undeliverable_emails"], ["sam@gmial.com"])
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class BookingReminderTests(TestCase):
+    """METTON-370 / 377: one reminder per upcoming booking, to the guest and to the host."""
+
+    NOW = datetime(2030, 7, 1, 8, 0, tzinfo=dt_timezone.utc)
+
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123", name="Host Person"
+        )
+
+    def booking(self, starts_in_hours, created_hours_ago=72, **overrides):
+        start = self.NOW + timedelta(hours=starts_in_hours)
+        fields = {
+            "user": self.host,
+            "title": "Intro call",
+            "type": EventTypes.PUBLIC.value,
+            "start_date": start.date(),
+            "start_time": start.time(),
+            "end_date": (start + timedelta(minutes=30)).date(),
+            "end_time": (start + timedelta(minutes=30)).time(),
+            "timezone": "UTC",
+            "attendees": "guest@example.com",
+        }
+        fields.update(overrides)
+        event = Event.objects.create(**fields)
+        Event.objects.filter(pk=event.pk).update(
+            created_at=self.NOW - timedelta(hours=created_hours_ago)
+        )
+        event.refresh_from_db()
+        return event
+
+    def recipients(self, delay):
+        return [call.args[1] for call in delay.call_args_list]
+
+    def test_a_booking_starting_within_a_day_reminds_guest_and_host(self, delay):
+        event = self.booking(starts_in_hours=20)
+
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 1)
+
+        self.assertEqual(self.recipients(delay), [["guest@example.com"], ["host@example.com"]])
+        guest_call, host_call = delay.call_args_list
+        self.assertIn("Reminder: Intro call", guest_call.args[0])
+        self.assertEqual(guest_call.kwargs["booking_id"], str(event.id))
+        self.assertIn("manage_url", guest_call.args[3])
+        self.assertNotIn("booking_id", host_call.kwargs)
+        self.assertEqual(BookingReminder.objects.filter(event=event).count(), 1)
+
+    def test_nobody_is_reminded_twice(self, delay):
+        self.booking(starts_in_hours=20)
+        BookingReminderService.send_due(self.NOW)
+        later = self.NOW + timedelta(minutes=5)
+        self.assertEqual(BookingReminderService.send_due(later), 0)
+        self.assertEqual(delay.call_count, 2)
+
+    def test_a_booking_further_away_waits_until_it_is_within_a_day(self, delay):
+        self.booking(starts_in_hours=30)
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+        self.assertEqual(BookingReminderService.send_due(self.NOW + timedelta(hours=7)), 1)
+
+    def test_a_booking_made_inside_the_window_is_not_reminded(self, delay):
+        # Made 2 hours ago for 20 hours from now: the confirmation email was the reminder
+        self.booking(starts_in_hours=20, created_hours_ago=2)
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+        delay.assert_not_called()
+
+    def test_only_confirmed_real_bookings_in_the_future_are_reminded(self, delay):
+        self.booking(20, status=BookingStatus.PENDING.value)
+        self.booking(20, status=BookingStatus.CANCELLED.value)
+        self.booking(20, status=BookingStatus.DECLINED.value)
+        self.booking(20, type=EventTypes.UNAVAILABLE.value)
+        self.booking(-3)  # already started
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+        delay.assert_not_called()
+
+    def test_every_occurrence_of_a_repeating_booking_gets_its_own_reminder(self, delay):
+        every_day = "0,1,2,3,4,5,6"
+        event = self.booking(
+            starts_in_hours=-38,
+            frequency=every_day,
+            end_recur=(self.NOW + timedelta(days=10)).date(),
+        )
+        # Today's 18:00 is 10 hours away, tomorrow's is 34 hours away
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 1)
+        guest_call = delay.call_args_list[0]
+        self.assertIn("Monday, 1 July 2030, 18:00", guest_call.args[3]["when"])
+
+        self.assertEqual(BookingReminderService.send_due(self.NOW + timedelta(hours=11)), 1)
+        self.assertIn("Tuesday, 2 July 2030, 18:00", delay.call_args_list[2].args[3]["when"])
+        self.assertEqual(BookingReminder.objects.filter(event=event).count(), 2)
+
+    def test_a_repeating_booking_that_has_ended_is_left_alone(self, delay):
+        self.booking(
+            starts_in_hours=-200,
+            frequency="0,1,2,3,4,5,6",
+            end_recur=(self.NOW - timedelta(days=3)).date(),
+        )
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+
+    def test_a_rescheduled_booking_is_reminded_for_its_new_time(self, delay):
+        event = self.booking(starts_in_hours=20)
+        BookingReminderService.send_due(self.NOW)
+
+        moved = self.NOW + timedelta(hours=22)
+        Event.objects.filter(pk=event.pk).update(
+            start_date=moved.date(), start_time=moved.time(),
+            end_date=moved.date(), end_time=(moved + timedelta(minutes=30)).time(),
+            start_at=moved, end_at=moved + timedelta(minutes=30),
+        )
+        self.assertEqual(BookingReminderService.send_due(self.NOW + timedelta(hours=1)), 1)
+        self.assertEqual(BookingReminder.objects.filter(event=event).count(), 2)
+
+    def test_a_failure_to_queue_is_retried_on_the_next_run(self, delay):
+        event = self.booking(starts_in_hours=20)
+        delay.side_effect = ConnectionError("broker down")
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+        self.assertFalse(BookingReminder.objects.filter(event=event).exists())
+
+        delay.side_effect = None
+        self.assertEqual(BookingReminderService.send_due(self.NOW + timedelta(minutes=5)), 1)
+
+    @override_settings(REMINDER_LEAD_HOURS=2)
+    def test_the_lead_time_is_a_setting(self, delay):
+        self.booking(starts_in_hours=20)
+        self.assertEqual(BookingReminderService.send_due(self.NOW), 0)
+        self.assertEqual(BookingReminderService.send_due(self.NOW + timedelta(hours=19)), 1)
+
+    def test_the_scheduled_task_runs_the_check_and_beat_is_set_to_call_it(self, delay):
+        from django.conf import settings
+        from event.tasks import send_booking_reminders
+
+        entry = settings.CELERY_BEAT_SCHEDULE["send-booking-reminders"]
+        self.assertEqual(entry["task"], send_booking_reminders.name)
+        self.assertEqual(send_booking_reminders(), 0)

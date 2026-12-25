@@ -1,0 +1,16 @@
+from celery.utils.log import get_task_logger
+
+from core.celery import app
+
+logger = get_task_logger(__name__)
+
+
+@app.task()
+def send_booking_reminders():
+    """Run by Celery beat every few minutes."""
+    from event.services import BookingReminderService
+
+    sent = BookingReminderService.send_due()
+    if sent:
+        logger.info("Sent %s booking reminder(s)", sent)
+    return sent

@@ -272,6 +272,16 @@ DEFAULT_FROM_NAME = os.environ.get("DEFAULT_FROM_NAME")
 # Custom settings
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL")
 
+# How long before a booking its guest and host are reminded
+REMINDER_LEAD_HOURS = int(os.environ.get("REMINDER_LEAD_HOURS", "24"))
+# Celery beat: the scheduler that triggers recurring tasks
+CELERY_BEAT_SCHEDULE = {
+    "send-booking-reminders": {
+        "task": "event.tasks.send_booking_reminders",
+        "schedule": 300.0,  # every 5 minutes
+    },
+}
+
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ("knox.auth.TokenAuthentication",),
