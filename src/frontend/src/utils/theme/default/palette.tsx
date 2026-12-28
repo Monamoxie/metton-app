@@ -24,18 +24,18 @@ export const lightPalette = {
 
 export const darkPalette = {
   primary: { main: "#0E7C6D", dark: "#0D5E53", light: "#18A08E", contrastText: "#FFFFFF" },
-  secondary: { main: "#A5A5AA", contrastText: "#121212" },
+  secondary: { main: "#A1A1A1", contrastText: "#0A0A0A" },
   success: { main: "#22C55E" },
   error: { main: "#F05252" },
   warning: { main: "#F59E0B" },
   info: { main: "#60A5FA" },
   background: {
-    default: "#121212",
-    paper: "#1C1C1D",
+    default: "#0A0A0A",
+    paper: "#141414",
   },
   text: {
-    primary: "#F4F4F5",
-    secondary: "#A5A5AA",
+    primary: "#EDEDED",
+    secondary: "#A1A1A1",
   },
-  divider: "#313133",
+  divider: "#2A2A2A",
 };

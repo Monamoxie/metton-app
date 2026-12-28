@@ -13,12 +13,12 @@
   --brand-950: #092521;
 
   /* Dark surfaces — true neutral grays (no warm tint). Light mode keeps the warm linen scale above. */
-  --dark-page: #121212;
-  --dark-card: #1C1C1D;
-  --dark-elevated: #262627;
-  --dark-border: #313133;
-  --dark-text: #F4F4F5;
-  --dark-text-muted: #A5A5AA;
+  --dark-page: #0A0A0A;
+  --dark-card: #141414;
+  --dark-elevated: #1F1F1F;
+  --dark-border: #2A2A2A;
+  --dark-text: #EDEDED;
+  --dark-text-muted: #A1A1A1;
 
   /* Highlight — clay. Rare: one small accent per screen at most. */
   --highlight: #D05C39;

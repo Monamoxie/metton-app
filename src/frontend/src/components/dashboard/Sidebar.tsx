@@ -163,10 +163,14 @@ const Sidebar: React.FC<SidebarProps> = ({
                     minHeight: 44,
                     px: 2.5,
                     justifyContent: expanded ? "initial" : "center",
+                    mx: 1,
+                    width: "auto",
+                    borderRadius: "8px",
                     "&.Mui-selected": {
-                      bgcolor: "action.selected",
-                      color: "primary.main",
-                      "& .MuiListItemIcon-root": { color: "primary.main" },
+                      bgcolor: "var(--color-accent)",
+                      color: "var(--color-on-accent)",
+                      "& .MuiListItemIcon-root": { color: "var(--color-on-accent)" },
+                      "&:hover": { bgcolor: "var(--color-accent-hover)" },
                     },
                   }}
                 >
