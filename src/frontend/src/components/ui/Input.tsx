@@ -24,7 +24,7 @@ export function Input(props: InputProps) {
             borderColor: "var(--color-border)",
           },
           "&:hover fieldset": {
-            borderColor: "var(--neutral-400)",
+            borderColor: "var(--color-text-secondary)",
           },
           "&.Mui-focused fieldset": {
             borderColor: "var(--color-accent)",

@@ -21,7 +21,7 @@ export function Card(props: CardProps) {
         transition: "all 150ms ease",
         "&:hover": {
           boxShadow: "var(--shadow-md)",
-          borderColor: "var(--neutral-600)",
+          borderColor: "var(--color-text-secondary)",
         },
         ...sx,
       }}

@@ -46,8 +46,8 @@ export function Button(props: ButtonProps) {
   if (variant === "primary") {
     styles = {
       ...base,
-      backgroundColor: "var(--brand-500)",
-      color: "var(--neutral-950)",
+      backgroundColor: "var(--color-accent)",
+      color: "var(--color-on-accent)",
       boxShadow: "var(--shadow-sm)",
     };
   } else if (variant === "ghost") {
@@ -63,14 +63,14 @@ export function Button(props: ButtonProps) {
     styles = {
       ...base,
       backgroundColor: "var(--color-danger)",
-      color: "var(--neutral-50)",
+      color: "#fff",
     };
   }
 
   const hover: React.CSSProperties =
     variant === "primary"
       ? {
-          backgroundColor: "var(--brand-400)",
+          backgroundColor: "var(--color-accent-hover)",
           transform: "translateY(-1px)",
           boxShadow: "var(--shadow-md)",
         }
@@ -87,7 +87,7 @@ export function Button(props: ButtonProps) {
   const active: React.CSSProperties =
     variant === "primary"
       ? {
-          backgroundColor: "var(--brand-600)",
+          backgroundColor: "var(--color-accent-active)",
           transform: "translateY(0)",
           boxShadow: "var(--shadow-sm)",
         }

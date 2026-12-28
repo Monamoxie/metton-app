@@ -1,15 +1,9 @@
 import { ApiResponse, AuthApiHeaderResponse } from "@/types/api";
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
 import { LocalApiRequestProps } from "@/types/api";
 import * as AuthService from "@/services/auth-service";
 
 // todo ::: @depreciated
 // to migrate all these functions into core utils
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
 
 export function ApiExceptionHandler(message: string): ApiResponse {
   return {

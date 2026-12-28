@@ -41,6 +41,51 @@ export default function defaultTheme(mode: PaletteMode): ThemeOptions {
     shape: {
       borderRadius: 10,
     },
+    typography: {
+      fontFamily: 'var(--font-body), "DM Sans", system-ui, sans-serif',
+      button: { textTransform: "none", fontWeight: 600 },
+    },
+    components: {
+      MuiButton: {
+        defaultProps: { disableElevation: true },
+        styleOverrides: {
+          root: { borderRadius: 10, paddingInline: 16, transition: "all 150ms ease" },
+          containedPrimary: {
+            "&:hover": { backgroundColor: "var(--color-accent-hover)" },
+            "&:active": { backgroundColor: "var(--color-accent-active)" },
+          },
+          outlined: {
+            borderColor: "var(--color-border)",
+            color: "var(--color-text-primary)",
+            "&:hover": { borderColor: "var(--color-text-secondary)", backgroundColor: "var(--color-bg-elevated)" },
+          },
+        },
+      },
+      MuiToggleButton: {
+        styleOverrides: {
+          root: {
+            textTransform: "none",
+            fontWeight: 500,
+            borderColor: "var(--color-border)",
+            color: "var(--color-text-secondary)",
+            "&.Mui-selected": {
+              color: "var(--color-accent-text)",
+              backgroundColor: "var(--color-accent-tint)",
+              "&:hover": { backgroundColor: "var(--color-accent-tint)" },
+            },
+          },
+        },
+      },
+      MuiPaper: {
+        styleOverrides: { root: { backgroundImage: "none" } },
+      },
+      MuiOutlinedInput: {
+        styleOverrides: { root: { borderRadius: 6 } },
+      },
+      MuiChip: {
+        styleOverrides: { root: { fontWeight: 600 } },
+      },
+    },
     spacing: 4,
     shadows,
     transitions: {

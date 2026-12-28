@@ -62,8 +62,6 @@ export default function EventCalendar(props: EventCalendarProps) {
       .filter(Boolean)
       .join(" · ");
 
-    // Confirmed: solid golden brand fill. Pending: dashed outline, no fill. Repeating:
-    // a dark left edge and a ↻ so a series reads differently from a one-off.
     return (
       <Tooltip title={details}>
         <Box
@@ -79,19 +77,22 @@ export default function EventCalendar(props: EventCalendarProps) {
             fontSize: "0.75rem",
             lineHeight: 1.3,
             cursor: "pointer",
+            // Confirmed: soft teal tint, 3px teal left edge. Pending: dashed outline, no fill.
+            // Repeating: dark left edge plus the ↻ so a series reads differently from a one-off.
             ...(isPending
               ? {
-                  bgcolor: "var(--neutral-50)",
-                  color: "var(--neutral-700)",
-                  border: "1px dashed var(--neutral-500)",
+                  bgcolor: "var(--color-bg-card)",
+                  color: "var(--color-text-secondary)",
+                  border: "1px dashed var(--color-text-secondary)",
                 }
               : {
-                  bgcolor: "var(--brand-500)",
-                  color: "var(--neutral-950)",
-                  border: "1px solid var(--brand-600)",
+                  bgcolor: "var(--color-accent-tint)",
+                  color: "var(--color-text-primary)",
+                  border: "1px solid transparent",
+                  borderLeft: "3px solid var(--color-accent)",
                 }),
             ...(isRecurring && {
-              borderLeft: "4px solid var(--neutral-800)",
+              borderLeft: "3px solid var(--color-text-primary)",
             }),
           }}
         >

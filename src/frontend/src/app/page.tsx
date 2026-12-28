@@ -119,7 +119,7 @@ export default function Home() {
                 className="text-body-sm"
                 sx={{ color: "var(--color-text-secondary)", mt: 2 }}
               >
-                No credit card required. MIT-licensed.
+                No credit card required. Open source (AGPL-3.0).
               </Typography>
             </Box>
 
@@ -130,7 +130,7 @@ export default function Home() {
                 borderRadius: "var(--radius-xl)",
                 boxShadow: "var(--shadow-glow)",
                 p: 1,
-                bgcolor: "radial-gradient(circle at 0 0, rgba(232,187,42,0.16), transparent 55%)",
+                bgcolor: "radial-gradient(circle at 0 0, rgba(14,124,109,0.16), transparent 55%)",
               }}
             >
               <Card
@@ -160,7 +160,7 @@ export default function Home() {
                       width: 56,
                       height: 56,
                       borderRadius: "var(--radius-full)",
-                      bgcolor: "var(--neutral-700)",
+                      bgcolor: "var(--color-bg-elevated)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -199,7 +199,7 @@ export default function Home() {
                             py: 1,
                             borderRadius: "var(--radius-md)",
                             border: "1px solid var(--color-border)",
-                            bgcolor: "var(--neutral-800)",
+                            bgcolor: "var(--color-bg-card)",
                             fontSize: 13,
                           }}
                         >

@@ -81,8 +81,9 @@
 
 html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
+  color: var(--color-text-primary);
+  background: var(--color-bg-page);
+  font-family: var(--font-body), system-ui, sans-serif;
 }
 
 body {

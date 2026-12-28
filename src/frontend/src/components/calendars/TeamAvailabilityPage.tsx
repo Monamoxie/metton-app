@@ -25,9 +25,9 @@ import CircularProgressBox from "@/components/loaders/CircularProgressBox";
 const TICK_HOURS = [0, 3, 6, 9, 12, 15, 18, 21];
 const NAME_COLUMN_PX = 150;
 const COLORS = {
-  working: "rgba(46, 125, 50, 0.18)",
-  busy: "#d32f2f",
-  free: "#2e7d32",
+  working: "var(--color-accent-tint)",
+  busy: "var(--color-danger)",
+  free: "var(--color-success)",
 };
 
 interface Segment {

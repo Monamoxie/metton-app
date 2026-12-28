@@ -44,7 +44,7 @@ export default function EventToolBar({
       {view === "calendar" && (
         <>
       <Button
-        variant="contained"
+        variant="outlined"
         onClick={() => calendarRef.current?.getApi().today()}
       >
         Today

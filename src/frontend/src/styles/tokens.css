@@ -1,29 +1,40 @@
 :root {
-  /* Brand — Golden Scale */
-  --brand-50: #FDFAF0;
-  --brand-100: #FAF1CC;
-  --brand-200: #F8E9A8;
-  --brand-300: #F5DC7A;
-  --brand-400: #F0CE55;
-  --brand-500: #E8BB2A;
-  --brand-600: #D4A83A;
-  --brand-700: #B8903F;
-  --brand-800: #9E7A3A;
-  --brand-900: #7A5C2E;
-  --brand-950: #3D2E14;
+  /* Brand — Teal scale (Linen & Teal). Primary button is brand-700 in BOTH modes. */
+  --brand-50: #EEFCFA;
+  --brand-100: #DEF7F4;
+  --brand-200: #BFEDE7;
+  --brand-300: #96DED4;
+  --brand-400: #62D0C1;
+  --brand-500: #2AC0AC;
+  --brand-600: #18A08E;
+  --brand-700: #0E7C6D;
+  --brand-800: #0D5E53;
+  --brand-900: #0B413A;
+  --brand-950: #092521;
+
+  /* Dark surfaces — true neutral grays (no warm tint). Light mode keeps the warm linen scale above. */
+  --dark-page: #121212;
+  --dark-card: #1C1C1D;
+  --dark-elevated: #262627;
+  --dark-border: #313133;
+  --dark-text: #F4F4F5;
+  --dark-text-muted: #A5A5AA;
+
+  /* Highlight — clay. Rare: one small accent per screen at most. */
+  --highlight: #D05C39;
 
   /* Neutral — Warm Scale */
-  --neutral-50: #FAF9F7;
-  --neutral-100: #F0EDE8;
-  --neutral-200: #E0DDD8;
-  --neutral-300: #BFB9B3;
-  --neutral-400: #9A948E;
-  --neutral-500: #746E68;
-  --neutral-600: #4D4740;
-  --neutral-700: #332E27;
-  --neutral-800: #242019;
-  --neutral-900: #171512;
-  --neutral-950: #0F0E0C;
+  --neutral-50: #FAFAF9;
+  --neutral-100: #F3F2F1;
+  --neutral-200: #E8E6E3;
+  --neutral-300: #D1CCC7;
+  --neutral-400: #ABA39B;
+  --neutral-500: #80756B;
+  --neutral-600: #5F574F;
+  --neutral-700: #433D38;
+  --neutral-800: #2C2925;
+  --neutral-900: #1C1A17;
+  --neutral-950: #110F0E;
 
   /* Spacing — 4px base */
   --space-1: 4px;
@@ -44,37 +55,49 @@
   --radius-xl: 24px;
   --radius-full: 9999px;
 
-  /* Shadows (approximation of spec) */
+  /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.28);
   --shadow-lg: 0 18px 45px rgba(0, 0, 0, 0.4);
-  --shadow-brand: 0 0 0 3px rgba(232, 187, 42, 0.25);
-  --shadow-glow: 0 0 40px rgba(232, 187, 42, 0.35);
+  --shadow-brand: 0 0 0 3px rgba(14, 124, 109, 0.3);
+  --shadow-glow: 0 0 40px rgba(14, 124, 109, 0.22);
 
-  /* Default semantic tokens (dark-first) */
-  --color-bg-page: var(--neutral-900);
-  --color-bg-card: var(--neutral-800);
-  --color-bg-elevated: var(--neutral-700);
-  --color-border: var(--neutral-700);
-  --color-text-primary: var(--neutral-50);
-  --color-text-secondary: var(--neutral-300);
-  --color-accent: var(--brand-500);
-  --color-success: hsl(142, 60%, 45%);
-  --color-danger: hsl(4, 75%, 55%);
-  --color-info: hsl(220, 90%, 58%);
+  /* Semantic tokens: dark is the default until data-mode is set */
+  --color-bg-page: var(--dark-page);
+  --color-bg-card: var(--dark-card);
+  --color-bg-elevated: var(--dark-elevated);
+  --color-border: var(--dark-border);
+  --color-text-primary: var(--dark-text);
+  --color-text-secondary: var(--dark-text-muted);
+  --color-accent: var(--brand-700);
+  --color-accent-hover: var(--brand-600);
+  --color-accent-active: var(--brand-800);
+  --color-on-accent: #ffffff;
+  --color-accent-text: var(--brand-300);
+  --color-accent-tint: color-mix(in srgb, var(--brand-500) 16%, transparent);
+  --color-success: #22C55E;
+  --color-danger: #F05252;
+  --color-warning: #F59E0B;
+  --color-info: #60A5FA;
 }
 
 :root[data-mode="dark"] {
-  --color-bg-page: var(--neutral-900);
-  --color-bg-card: var(--neutral-800);
-  --color-bg-elevated: var(--neutral-700);
-  --color-border: var(--neutral-700);
-  --color-text-primary: var(--neutral-50);
-  --color-text-secondary: var(--neutral-300);
-  --color-accent: var(--brand-500);
-  --color-success: hsl(142, 60%, 45%);
-  --color-danger: hsl(4, 75%, 55%);
-  --color-info: hsl(220, 90%, 58%);
+  --color-bg-page: var(--dark-page);
+  --color-bg-card: var(--dark-card);
+  --color-bg-elevated: var(--dark-elevated);
+  --color-border: var(--dark-border);
+  --color-text-primary: var(--dark-text);
+  --color-text-secondary: var(--dark-text-muted);
+  --color-accent: var(--brand-700);
+  --color-accent-hover: var(--brand-600);
+  --color-accent-active: var(--brand-800);
+  --color-on-accent: #ffffff;
+  --color-accent-text: var(--brand-300);
+  --color-accent-tint: color-mix(in srgb, var(--brand-500) 16%, transparent);
+  --color-success: #22C55E;
+  --color-danger: #F05252;
+  --color-warning: #F59E0B;
+  --color-info: #60A5FA;
 }
 
 :root[data-mode="light"] {
@@ -84,9 +107,14 @@
   --color-border: var(--neutral-200);
   --color-text-primary: var(--neutral-900);
   --color-text-secondary: var(--neutral-500);
-  --color-accent: var(--brand-900);
-  --color-success: hsl(142, 60%, 35%);
-  --color-danger: hsl(4, 75%, 45%);
-  --color-info: hsl(220, 90%, 55%);
+  --color-accent: var(--brand-700);
+  --color-accent-hover: var(--brand-800);
+  --color-accent-active: var(--brand-900);
+  --color-on-accent: #ffffff;
+  --color-accent-text: var(--brand-700);
+  --color-accent-tint: var(--brand-100);
+  --color-success: #16A34A;
+  --color-danger: #DC2626;
+  --color-warning: #D97706;
+  --color-info: #2563EB;
 }
-
