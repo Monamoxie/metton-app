@@ -113,6 +113,7 @@ INSTALLED_APPS = [
     "identity",
     "event",
     "calendar_sync",
+    "widget",
     "home",
     "workspace",
     "invoicing",
@@ -331,3 +332,13 @@ CORS_ALLOW_METHODS = [
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_ALL_ORIGINS = True
+
+# Rate-limit counters live in the database, not in each process's memory, so the limit
+# holds when several server processes run side by side.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "throttle": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "widget_throttle_cache",
+    },
+}

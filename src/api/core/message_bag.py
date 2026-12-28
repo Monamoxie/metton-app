@@ -71,3 +71,10 @@ class MessageBag:
     INVITATION_EMAIL_MISMATCH = _(
         "This invitation was sent to a different email address"
     )
+
+    # Widget
+    WIDGET_KEY_NOT_FOUND = _("This widget key does not exist or has been turned off")
+    WIDGET_ORIGIN_NOT_ALLOWED = _("This website is not approved to use this widget key")
+    WIDGET_KEY_LIMIT_REACHED = _("You can have at most {limit} active widget keys. Turn one off first.")
+    WIDGET_CALENDAR_NOT_YOURS = _("That calendar is not one of your own calendars")
+    WIDGET_RANGE_TOO_LONG = _("Ask for at most {days} days of times at once")

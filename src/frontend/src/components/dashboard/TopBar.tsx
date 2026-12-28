@@ -1,5 +1,6 @@
 "use client";
 
+import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
 import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
 import {
   AppBar,
@@ -208,6 +209,17 @@ const TopBar: React.FC<TopBarProps> = ({ handleSidebarToggle }) => {
                 <EventRepeatOutlinedIcon fontSize="small" />
               </ListItemIcon>
               <ListItemText>Calendar Connections</ListItemText>
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                closeProfileMenu();
+                router.push("/developer/widgets");
+              }}
+            >
+              <ListItemIcon>
+                <CodeOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Developer</ListItemText>
             </MenuItem>
             <MenuItem
               onClick={() => {

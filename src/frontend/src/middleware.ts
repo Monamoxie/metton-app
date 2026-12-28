@@ -10,6 +10,7 @@ const PROTECTED_PATTERNS = [
   "^/search(/.*)?$",
   "^/workspace(/.*)?$",
   "^/onboarding(/.*)?$",
+  "^/developer(/.*)?$",
 ];
 
 // Routes that must work the same way whether the visitor is signed in or not -
@@ -55,5 +56,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|public|images).*)"],
+  // widget.js is a public script that other websites load, and the demo page uses it: never redirect them or check a session
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|public|images|widget\\.js|widget-demo\\.html).*)"],
 };

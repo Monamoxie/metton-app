@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Metton widget demo</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h1 { font-size: 1.4rem; }
+    code { background: #f2f0ea; padding: 2px 5px; border-radius: 4px; }
+    .note { color: #666; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <h1>Your website, with a booking form</h1>
+  <p>A made-up page, to see the widget the way a visitor would. Open it as
+    <code>/widget-demo.html?key=wk_...</code> with a key from Developer &gt; Widgets.
+    Add <code>&amp;mode=popup</code> for the button version.</p>
+  <div id="here"></div>
+  <p class="note" id="status"></p>
+  <script>
+    var params = new URLSearchParams(location.search);
+    var key = params.get("key");
+    var status = document.getElementById("status");
+    if (!key) {
+      status.textContent = "Add ?key=wk_... to the address.";
+    } else {
+      var script = document.createElement("script");
+      script.src = "/widget.js";
+      script.setAttribute("data-api", params.get("api") || "http://localhost:8080/api/v1");
+      script.onload = function () {
+        var widget = document.createElement("metton-booking");
+        widget.setAttribute("widget-key", key);
+        if (params.get("mode")) widget.setAttribute("mode", params.get("mode"));
+        widget.addEventListener("metton:booked", function (event) {
+          status.textContent = "Booked: " + event.detail.start + " for " + event.detail.email;
+        });
+        document.getElementById("here").appendChild(widget);
+      };
+      document.head.appendChild(script);
+    }
+  </script>
+</body>
+</html>
