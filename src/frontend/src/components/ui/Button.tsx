@@ -12,18 +12,20 @@ export interface ButtonProps extends Omit<MUIButtonProps, "variant" | "color"> {
 }
 
 const sizeStyles: Record<Size, React.CSSProperties> = {
-  // Heights come out at about 40px (md) and 46px (lg).
+  // Heights come out at about 36px (md) and 42px (lg).
   md: {
-    paddingInline: 20,
-    paddingBlock: 9,
+    paddingInline: 18,
+    paddingBlock: 8,
     fontSize: 14,
     lineHeight: 1.4,
+    minHeight: 0,
   },
   lg: {
-    paddingInline: 24,
-    paddingBlock: 12,
+    paddingInline: 22,
+    paddingBlock: 11,
     fontSize: 15,
     lineHeight: 1.4,
+    minHeight: 0,
   },
 };
 
