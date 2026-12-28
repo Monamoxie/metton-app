@@ -34,8 +34,8 @@ export function Input(props: InputProps) {
             borderColor: "var(--color-danger)",
           },
           "& input": {
-            paddingBlock: 8,
-            paddingInline: 12,
+            paddingBlock: "8px",
+            paddingInline: "12px",
           },
         },
         ...sx,

@@ -76,6 +76,9 @@ export default function defaultTheme(mode: PaletteMode): ThemeOptions {
           },
         },
       },
+      MuiLink: {
+        styleOverrides: { root: { color: "var(--color-accent-text)" } },
+      },
       MuiPaper: {
         styleOverrides: { root: { backgroundImage: "none" } },
       },

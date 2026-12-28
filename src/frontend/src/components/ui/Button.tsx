@@ -12,17 +12,18 @@ export interface ButtonProps extends Omit<MUIButtonProps, "variant" | "color"> {
 }
 
 const sizeStyles: Record<Size, React.CSSProperties> = {
-  // Heights come out at about 36px (md) and 42px (lg).
+  // Heights come out at about 36px (md) and 43px (lg). Padding must be px STRINGS: the theme sets
+// spacing to 4, so a bare number in sx is multiplied by 4.
   md: {
-    paddingInline: 18,
-    paddingBlock: 8,
+    paddingInline: "18px",
+    paddingBlock: "8px",
     fontSize: 14,
     lineHeight: 1.4,
     minHeight: 0,
   },
   lg: {
-    paddingInline: 22,
-    paddingBlock: 11,
+    paddingInline: "22px",
+    paddingBlock: "11px",
     fontSize: 15,
     lineHeight: 1.4,
     minHeight: 0,
