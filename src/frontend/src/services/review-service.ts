@@ -34,6 +34,3 @@ export const listReviews = () => request(() => axiosClient.get("/event/reviews/"
 
 export const setAskForReviews = (ask: boolean) =>
   request(() => axiosClient.patch("/event/reviews/", { ask_for_reviews: ask }, authHeaders()));
-
-export const moderateReview = (reviewId: string, status: "approved" | "hidden") =>
-  request(() => axiosClient.patch(`/event/reviews/${reviewId}/`, { status }, authHeaders()));

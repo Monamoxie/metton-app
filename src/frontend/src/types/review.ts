@@ -13,7 +13,7 @@ export interface PublicReviewSummary {
 
 export interface HostReview extends PublicReview {
   id: string;
-  status: "pending" | "approved" | "hidden";
+  status: "published" | "hidden";
   guest_emails: string[];
 }
 

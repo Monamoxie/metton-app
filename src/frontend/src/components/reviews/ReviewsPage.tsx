@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import {
   Alert,
-  Box,
-  Button,
   Card,
   Chip,
   Container,
@@ -17,8 +15,6 @@ import dayjs from "dayjs";
 import * as ReviewService from "@/services/review-service";
 import { HostReview } from "@/types/review";
 import Stars from "./Stars";
-
-const STATUS_LABEL = { pending: "Pending", approved: "Shown", hidden: "Hidden" };
 
 export default function ReviewsPage() {
   const [reviews, setReviews] = useState<HostReview[] | null>(null);
@@ -42,16 +38,6 @@ export default function ReviewsPage() {
     const response = await ReviewService.setAskForReviews(next);
     if (response.code === 200) setAsk(next);
     else setError(response.message || "Not saved");
-  };
-
-  const moderate = async (review: HostReview, status: "approved" | "hidden") => {
-    setError(null);
-    const response = await ReviewService.moderateReview(review.id, status);
-    if (response.code === 200) {
-      setReviews((all) => all?.map((r) => (r.id === review.id ? { ...r, status } : r)) ?? null);
-    } else {
-      setError(response.message || "Not saved");
-    }
   };
 
   return (
@@ -79,7 +65,7 @@ export default function ReviewsPage() {
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Stars value={review.rating} />
               <Typography variant="subtitle2">{review.author_name || "Guest"}</Typography>
-              <Chip size="small" variant="outlined" label={STATUS_LABEL[review.status]} />
+              {review.status === "hidden" && <Chip size="small" variant="outlined" label="Hidden by Metton" />}
             </Stack>
             <Typography variant="caption" color="text.secondary" display="block">
               {review.guest_emails.join(", ")} · {dayjs(review.created_at).format("D MMM YYYY")}
@@ -89,18 +75,6 @@ export default function ReviewsPage() {
                 {review.text}
               </Typography>
             )}
-            <Box sx={{ mt: 1.5, display: "flex", gap: 1 }}>
-              {review.status !== "approved" && (
-                <Button size="small" variant="outlined" onClick={() => moderate(review, "approved")}>
-                  Show
-                </Button>
-              )}
-              {review.status !== "hidden" && (
-                <Button size="small" color="inherit" onClick={() => moderate(review, "hidden")}>
-                  Hide
-                </Button>
-              )}
-            </Box>
           </Card>
         ))}
       </Stack>

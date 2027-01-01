@@ -13,7 +13,8 @@ class ReviewRequestSettingSerializer(serializers.Serializer):
 
 class ReviewListView(APIView):
     """
-    GET /api/v1/event/reviews/  the signed-in host's reviews
+    GET /api/v1/event/reviews/  the signed-in host's reviews, to read only: a host has no
+    say in which of them are shown
     PATCH /api/v1/event/reviews/ {"ask_for_reviews": true|false}
     """
 

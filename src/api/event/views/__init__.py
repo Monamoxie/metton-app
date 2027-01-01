@@ -1,5 +1,4 @@
 from .public_review_view import PublicReviewView
-from .review_detail_view import ReviewDetailView
 from .review_list_view import ReviewListView
 from .review_submit_view import ReviewSubmitView
 from .waitlist_view import WaitlistView

@@ -44,7 +44,17 @@ class ReviewService:
         return booking
 
     @staticmethod
-    def can_review(booking: Event) -> bool:
+    def _is_the_host(host: User, email: str) -> bool:
+        return email.strip().lower() == host.email.lower()
+
+    @classmethod
+    def can_review(cls, booking: Event) -> bool:
+        # A host who books themselves can't then rate themselves
+        if any(
+            cls._is_the_host(booking.user, email)
+            for email in BookingInviteService.guest_emails(booking)
+        ):
+            return False
         return (
             booking.status == BookingStatus.CONFIRMED.value
             and not booking.no_show
@@ -70,13 +80,13 @@ class ReviewService:
 
     @classmethod
     def public_summary(cls, host: User) -> dict:
-        approved = Review.objects.filter(host=host, status=Review.Status.APPROVED)
-        figures = approved.aggregate(count=Count("id"), average=Avg("rating"))
+        published = Review.objects.filter(host=host, status=Review.Status.PUBLISHED)
+        figures = published.aggregate(count=Count("id"), average=Avg("rating"))
         average = figures["average"]
         return {
             "count": figures["count"],
             "average": round(average, 1) if average is not None else None,
-            "reviews": list(approved[: cls.PUBLIC_LIMIT]),
+            "reviews": list(published[: cls.PUBLIC_LIMIT]),
         }
 
     @classmethod
@@ -145,7 +155,7 @@ class ReviewService:
             guests = [
                 email
                 for email in BookingInviteService.guest_emails(event)
-                if cls._may_ask(event.user, email, now)
+                if not cls._is_the_host(event.user, email) and cls._may_ask(event.user, email, now)
             ]
             if not guests:
                 continue

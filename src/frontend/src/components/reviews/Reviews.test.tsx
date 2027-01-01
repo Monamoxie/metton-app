@@ -50,7 +50,7 @@ describe("ReviewsPage", () => {
     text: "Great",
     author_name: "Sam",
     created_at: "2030-07-02T09:00:00Z",
-    status: "pending",
+    status: "published",
     guest_emails: ["sam@example.com"],
   };
 
@@ -60,16 +60,11 @@ describe("ReviewsPage", () => {
     );
   });
 
-  it("shows a pending review on the booking page when asked to", async () => {
-    vi.mocked(ReviewService.moderateReview).mockResolvedValue(ok({}));
+  it("gives the host no way to show or hide a review", async () => {
     render(<ReviewsPage />);
-    const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Show" }));
-
-    expect(ReviewService.moderateReview).toHaveBeenCalledWith("r1", "approved");
-    expect(await screen.findByText("Shown")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Great")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /show|hide|approve/i })).not.toBeInTheDocument();
   });
 
   it("switches review requests on", async () => {

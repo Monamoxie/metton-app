@@ -4835,28 +4835,37 @@ class ReviewTests(APITestCase):
 
         self.assertEqual(ReviewService.send_due(), 1)
 
-    def test_the_link_takes_one_review_and_hides_it_until_approved(self):
+    def test_the_link_takes_one_review_and_publishes_it_at_once(self):
         booking = self.book()
         public = f"/api/v1/event/{self.host.public_id}/reviews/"
 
         self.assertTrue(self.client.get(self.url(booking)).json()["data"]["can_review"])
-        first = self.client.post(self.url(booking), {"rating": 5, "text": "Great"}, format="json")
-        again = self.client.post(self.url(booking), {"rating": 1}, format="json")
+        first = self.client.post(self.url(booking), {"rating": 1, "text": "Late"}, format="json")
+        again = self.client.post(self.url(booking), {"rating": 5}, format="json")
+
         self.assertEqual((first.status_code, again.status_code), (201, 409))
-        self.assertEqual(self.client.get(public).json()["data"]["count"], 0)
-
-        review = Review.objects.get()
-        self.client.force_authenticate(self.host)
-        self.client.patch(
-            f"/api/v1/event/reviews/{review.id}/", {"status": "approved"}, format="json"
-        )
-        self.client.force_authenticate(None)
-
         data = self.client.get(public).json()["data"]
-        self.assertEqual((data["count"], data["average"]), (1, 5.0))
+        self.assertEqual((data["count"], data["average"]), (1, 1.0))
         self.assertEqual(
             sorted(data["reviews"][0]), ["author_name", "created_at", "rating", "text"]
         )
+
+    def test_a_review_hidden_by_metton_is_not_shown_or_counted(self):
+        Review.objects.create(
+            host=self.host, booking=self.book(), rating=1, status=Review.Status.HIDDEN
+        )
+
+        data = self.client.get(f"/api/v1/event/{self.host.public_id}/reviews/").json()["data"]
+
+        self.assertEqual((data["count"], data["reviews"]), (0, []))
+
+    def test_a_host_cannot_review_themselves(self):
+        booking = self.book(email="HOST@example.com")
+
+        response = self.client.post(self.url(booking), {"rating": 5}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(ReviewService.send_due(), 0)
 
     def test_bad_links_ratings_and_unfinished_meetings_are_refused(self):
         future = self.book(hours_ago=-24)
@@ -4868,15 +4877,18 @@ class ReviewTests(APITestCase):
         )
         self.assertNotEqual(self.client.get("/api/v1/event/review/forged/").status_code, 200)
 
-    def test_only_the_host_moderates_their_reviews(self):
+    def test_the_host_can_read_but_not_change_their_reviews(self):
         review = Review.objects.create(host=self.host, booking=self.book(), rating=2)
-        url = f"/api/v1/event/reviews/{review.id}/"
+        self.client.force_authenticate(self.host)
 
-        self.assertEqual(self.client.patch(url, {"status": "hidden"}).status_code, 401)
-        self.client.force_authenticate(self.other)
-        self.assertEqual(
-            self.client.patch(url, {"status": "hidden"}, format="json").status_code, 404
+        listed = self.client.get("/api/v1/event/reviews/").json()["data"]["reviews"]
+        change = self.client.patch(
+            f"/api/v1/event/reviews/{review.id}/", {"status": "hidden"}, format="json"
         )
+
+        self.assertEqual([item["rating"] for item in listed], [2])
+        self.assertEqual(change.status_code, 404)
+        self.client.force_authenticate(self.other)
         self.assertEqual(self.client.get("/api/v1/event/reviews/").json()["data"]["reviews"], [])
 
     def test_the_host_switches_requests_on_and_off(self):

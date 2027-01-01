@@ -19,7 +19,6 @@ from event.views import (
     ManagedBookingView,
     PublicProfileView,
     PublicReviewView,
-    ReviewDetailView,
     ReviewListView,
     ReviewSubmitView,
     ScheduleDetailView,
@@ -108,7 +107,6 @@ urlpatterns = [
     ),
     path("review/<str:token>/", ReviewSubmitView.as_view(), name="review-submit"),
     path("reviews/", ReviewListView.as_view(), name="review-list"),
-    path("reviews/<uuid:review_id>/", ReviewDetailView.as_view(), name="review-detail"),
     path("<str:public_id>/reviews/", PublicReviewView.as_view(), name="public-reviews"),
     path("<str:public_id>/waitlist/", WaitlistView.as_view(), name="waitlist-join"),
     path(

@@ -8,12 +8,13 @@ from core import settings
 
 
 class Review(models.Model):
-    """What a guest said after a booking. Nobody else sees it until the host approves it."""
+    """What a guest said after a booking. Published as soon as it is sent: a host who could
+    choose would only show the good ones. Only Metton staff can hide one (abuse, bots),
+    in the Django admin."""
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Waiting for the host"
-        APPROVED = "approved", "Shown on the booking page"
-        HIDDEN = "hidden", "Hidden by the host"
+        PUBLISHED = "published", "Published"
+        HIDDEN = "hidden", "Hidden by Metton"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     host = models.ForeignKey(
@@ -26,7 +27,7 @@ class Review(models.Model):
     )
     text = models.TextField(blank=True, max_length=1000)
     author_name = models.CharField(blank=True, max_length=60)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PUBLISHED)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
