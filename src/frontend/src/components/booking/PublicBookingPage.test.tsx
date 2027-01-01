@@ -7,6 +7,9 @@ import PublicBookingPage from "./PublicBookingPage";
 import * as BookingService from "@/services/booking-service";
 
 vi.mock("@/services/booking-service");
+vi.mock("@/services/review-service", () => ({
+  getPublicReviews: vi.fn(async () => ({ code: 200, data: { count: 0, average: null, reviews: [] } })),
+}));
 
 const profileResponse = {
   code: 200,

@@ -73,6 +73,9 @@ class User(AbstractUser):
     email_verified = models.BooleanField(default=False, blank=False, null=False)
     email_verified_at = models.DateTimeField(blank=True, null=True)
 
+    # Email guests a link to review a meeting. Off until the host turns it on
+    review_requests_enabled = models.BooleanField(default=False)
+
     # A short thank-you email to each guest after a meeting. Off until the host turns it on;
     # a schedule or a single booking can still opt out (see BookingThankYouService).
     thank_you_enabled = models.BooleanField(default=False)

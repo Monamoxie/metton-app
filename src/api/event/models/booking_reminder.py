@@ -11,6 +11,7 @@ class BookingReminder(models.Model):
     class Kind(models.TextChoices):
         REMINDER = "reminder", "Reminder before the booking"
         THANK_YOU = "thank_you", "Thank-you after the booking"
+        REVIEW_REQUEST = "review", "Request for a review"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.REMINDER)

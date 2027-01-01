@@ -31,6 +31,7 @@ import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import CodeIcon from "@mui/icons-material/Code";
 import SettingsIcon from "@mui/icons-material/Settings";
+import StarOutlineIcon from "@mui/icons-material/StarOutline";
 import MenuOpenIcon from "@mui/icons-material/MenuOpen";
 
 export const SIDEBAR_EXPANDED_WIDTH = 240;
@@ -83,6 +84,7 @@ export const menuSections: MenuSection[] = [
     label: "Growth",
     items: [
       { text: "Storefront", icon: StorefrontOutlinedIcon, href: "/storefront" },
+      { text: "Reviews", icon: StarOutlineIcon, href: "/reviews" },
       { text: "Bots & Messaging", icon: SmartToyOutlinedIcon, href: "/bots-messaging" },
       { text: "AI Assist", icon: AutoAwesomeOutlinedIcon, href: "/ai-assist" },
     ],

@@ -11,6 +11,7 @@ import * as BookingService from "@/services/booking-service";
 import { detectTimezone } from "@/utils/timezone";
 import { AvailableSlot } from "@/types/schedule";
 import { CreateBookingInput, PublicHostProfile } from "@/types/booking";
+import PublicReviews from "@/components/reviews/PublicReviews";
 import HostPanel from "./HostPanel";
 import SchedulingPanel from "./SchedulingPanel";
 import ConfirmBookingForm from "./ConfirmBookingForm";
@@ -185,6 +186,8 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calenda
           </Box>
         )}
       </Box>
+
+      <PublicReviews publicId={publicId} />
 
       <Typography variant="caption" sx={{ color: "text.secondary", pb: 2, mt: "auto" }}>
         Powered by Metton

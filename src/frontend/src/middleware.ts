@@ -9,6 +9,7 @@ const PROTECTED_PATTERNS = [
   "^/calendars(/.*)?$",
   "^/search(/.*)?$",
   "^/guests(/.*)?$",
+  "^/reviews(/.*)?$",
   "^/workspace(/.*)?$",
   "^/onboarding(/.*)?$",
   "^/developer(/.*)?$",
@@ -25,6 +26,7 @@ const NEUTRAL_PATTERNS = [
   "^/invitations(/.*)?$",
   "^/meet(/.*)?$",
   "^/manage(/.*)?$",
+  "^/review(/.*)?$",
 ];
 
 export async function middleware(request: NextRequest) {

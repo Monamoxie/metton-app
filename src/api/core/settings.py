@@ -286,6 +286,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "event.tasks.send_booking_reminders",
         "schedule": 300.0,  # every 5 minutes
     },
+    "send-review-requests": {
+        "task": "event.tasks.send_review_requests",
+        "schedule": 300.0,
+    },
     "send-booking-thank-yous": {
         "task": "event.tasks.send_booking_thank_yous",
         "schedule": 300.0,

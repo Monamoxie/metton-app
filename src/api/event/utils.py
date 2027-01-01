@@ -364,6 +364,37 @@ def send_waitlist_opening_email(entry) -> bool:
     return True
 
 
+def send_review_request_email(event: Event, guest_email: str) -> bool:
+    """Ask one guest how the meeting went. The link is theirs alone, so only one address
+    gets it. Returns False when it could not be queued."""
+    from dashboard.tasks import email_sender
+    from event.services.review_service import ReviewService
+
+    try:
+        context = _booking_context(event)
+        email_sender.delay(
+            f"How was your meeting with {context['host_name']}?",
+            [guest_email],
+            STATUS_TEMPLATE,
+            {
+                **context,
+                "note": "",
+                "repeats": "",
+                "heading": "How did it go?",
+                "message": f"Leave {context['host_name']} a short review.",
+                "when": _describe_when(event, event.timezone),
+                "cta_url": ReviewService.review_url(event),
+                "cta_label": "Write a review",
+            },
+            booking_id=str(event.id),
+        )
+    except Exception:
+        logger.exception("Failed to queue the review request for %s", event.id)
+        return False
+
+    return True
+
+
 def send_guest_unreachable_email(event: Event, addresses: list) -> bool:
     """Tell the host that the mail server refused a guest's address, so they can reach the
     guest another way. This email goes to the host only and carries no booking_id, so if it

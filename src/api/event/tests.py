@@ -17,7 +17,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, CalendarKind, EventTypes
-from event.models import BookingReminder, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.models import BookingReminder, Review, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.signals import (
@@ -36,6 +36,7 @@ from event.services import (
     BookingService,
     CalendarAccessService,
     CalendarManagementService,
+    ReviewService,
     ScheduleService,
     TeamAvailabilityService,
 )
@@ -4760,3 +4761,112 @@ class WaitlistTests(APITestCase):
         codes = [self.join(f"g{n}@example.com").status_code for n in range(11)]
         self.assertEqual(codes[-1], 429)
         self.assertEqual(codes.count(201), 10)
+
+
+class ReviewTests(APITestCase):
+    def setUp(self):
+        self.host = User.objects.create_user(
+            email="host@example.com", password="password123", name="Ada"
+        )
+        self.host.review_requests_enabled = True
+        self.host.save()
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+        send = patch("dashboard.tasks.email_sender.delay")
+        self.send = send.start()
+        self.addCleanup(send.stop)
+
+    def book(self, hours_ago=3, email="guest@example.com", **extra):
+        start = (timezone.now() - timedelta(hours=hours_ago)).replace(second=0, microsecond=0)
+        end = start + timedelta(minutes=30)
+        return Event.objects.create(
+            user=self.host,
+            start_date=start.date(),
+            start_time=start.time(),
+            end_date=end.date(),
+            end_time=end.time(),
+            timezone="UTC",
+            type=EventTypes.PUBLIC.value,
+            attendees=email,
+            **extra,
+        )
+
+    def url(self, booking):
+        return "/api/v1/event/review/" + ReviewService.review_url(booking).rsplit("/", 1)[1] + "/"
+
+    def test_a_finished_meeting_gets_one_request(self):
+        self.book()
+
+        self.assertEqual(ReviewService.send_due(), 1)
+        self.assertEqual(ReviewService.send_due(), 0)
+        self.assertEqual(self.send.call_args.args[1], ["guest@example.com"])
+
+    def test_no_request_when_off_too_soon_missed_or_cancelled(self):
+        self.book(hours_ago=1)  # ended half an hour ago: too soon
+        self.book(no_show=True)
+        self.book(status=BookingStatus.CANCELLED.value)
+        self.book(hours_ago=72)  # long ago
+        self.assertEqual(ReviewService.send_due(), 0)
+
+        self.book()
+        self.host.review_requests_enabled = False
+        self.host.save()
+        self.assertEqual(ReviewService.send_due(), 0)
+
+    def test_a_regular_is_not_asked_after_every_visit(self):
+        self.book(hours_ago=5)
+        self.book(hours_ago=3)
+
+        self.assertEqual(ReviewService.send_due(), 1)
+
+    def test_the_link_takes_one_review_and_hides_it_until_approved(self):
+        booking = self.book()
+        public = f"/api/v1/event/{self.host.public_id}/reviews/"
+
+        self.assertTrue(self.client.get(self.url(booking)).json()["data"]["can_review"])
+        first = self.client.post(self.url(booking), {"rating": 5, "text": "Great"}, format="json")
+        again = self.client.post(self.url(booking), {"rating": 1}, format="json")
+        self.assertEqual((first.status_code, again.status_code), (201, 409))
+        self.assertEqual(self.client.get(public).json()["data"]["count"], 0)
+
+        review = Review.objects.get()
+        self.client.force_authenticate(self.host)
+        self.client.patch(
+            f"/api/v1/event/reviews/{review.id}/", {"status": "approved"}, format="json"
+        )
+        self.client.force_authenticate(None)
+
+        data = self.client.get(public).json()["data"]
+        self.assertEqual((data["count"], data["average"]), (1, 5.0))
+        self.assertEqual(
+            sorted(data["reviews"][0]), ["author_name", "created_at", "rating", "text"]
+        )
+
+    def test_bad_links_ratings_and_unfinished_meetings_are_refused(self):
+        future = self.book(hours_ago=-24)
+        self.assertEqual(
+            self.client.post(self.url(future), {"rating": 5}, format="json").status_code, 409
+        )
+        self.assertEqual(
+            self.client.post(self.url(self.book()), {"rating": 6}, format="json").status_code, 422
+        )
+        self.assertNotEqual(self.client.get("/api/v1/event/review/forged/").status_code, 200)
+
+    def test_only_the_host_moderates_their_reviews(self):
+        review = Review.objects.create(host=self.host, booking=self.book(), rating=2)
+        url = f"/api/v1/event/reviews/{review.id}/"
+
+        self.assertEqual(self.client.patch(url, {"status": "hidden"}).status_code, 401)
+        self.client.force_authenticate(self.other)
+        self.assertEqual(
+            self.client.patch(url, {"status": "hidden"}, format="json").status_code, 404
+        )
+        self.assertEqual(self.client.get("/api/v1/event/reviews/").json()["data"]["reviews"], [])
+
+    def test_the_host_switches_requests_on_and_off(self):
+        self.client.force_authenticate(self.host)
+
+        self.client.patch("/api/v1/event/reviews/", {"ask_for_reviews": False}, format="json")
+
+        self.assertFalse(
+            self.client.get("/api/v1/event/reviews/").json()["data"]["ask_for_reviews"]
+        )

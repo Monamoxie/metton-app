@@ -25,3 +25,14 @@ def send_booking_thank_yous():
     if sent:
         logger.info("Sent %s thank-you email(s)", sent)
     return sent
+
+
+@app.task()
+def send_review_requests():
+    """Run by Celery beat every few minutes."""
+    from event.services import ReviewService
+
+    sent = ReviewService.send_due()
+    if sent:
+        logger.info("Sent %s review request(s)", sent)
+    return sent
