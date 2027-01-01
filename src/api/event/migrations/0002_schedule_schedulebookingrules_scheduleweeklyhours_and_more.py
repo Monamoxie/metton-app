@@ -64,6 +64,10 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('event', '0001_initial'),
+        # The data step below reads the dashboard_event table, which dashboard's migrations
+        # create (event.0001 only records it). Without this, an app planned before
+        # `dashboard` could pull this in first on an empty database.
+        ('dashboard', '0033_delete_event'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

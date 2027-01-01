@@ -38,6 +38,7 @@ urlpatterns += [
     path("api/v1/workspace/", include("workspace.urls")),
     path("api/v1/calendar-sync/", include("calendar_sync.urls")),
     path("api/v1/widget/", include("widget.urls")),
+    path("api/v1/guests/", include("customer.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",
