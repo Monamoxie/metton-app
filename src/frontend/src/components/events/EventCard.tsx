@@ -1,13 +1,13 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
-import { Alert, Box } from "@mui/material";
+import { Alert, Box, Typography } from "@mui/material";
 import dayjs from "dayjs";
 import { DatesSetArg, EventInput } from "@fullcalendar/core";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import EventToolBar from "./EventToolBar";
-import CalendarSwitcher, { ALL_CALENDARS } from "./CalendarSwitcher";
+import CalendarSwitcher, { ALL_CALENDARS, TeamTag } from "./CalendarSwitcher";
 import * as CalendarService from "@/services/calendar-service";
 import EventCalendar from "./EventCalendar";
 import * as EventService from "@/services/event-service";
@@ -344,6 +344,11 @@ export default function EventCard() {
   //   props.setSelectedSlots(null);
   // };
 
+  // The calendar on screen: the chosen one, or the only one there is
+  const shownCalendar =
+    calendars.find((calendar) => calendar.id === calendarId) ??
+    (calendars.length === 1 ? calendars[0] : undefined);
+
   return (
     <Box>
       {calendars.length > 1 && (
@@ -353,6 +358,12 @@ export default function EventCard() {
             value={calendarId}
             onChange={switchCalendar}
           />
+        </Box>
+      )}
+      {shownCalendar?.kind === "team" && (
+        <Box sx={{ mb: 2, display: "flex", alignItems: "center" }} data-testid="team-calendar-banner">
+          <Typography variant="subtitle1">{shownCalendar.name}</Typography>
+          <TeamTag />
         </Box>
       )}
       <EventToolBar

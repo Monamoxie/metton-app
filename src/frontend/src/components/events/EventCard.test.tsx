@@ -614,7 +614,7 @@ describe("EventCard calendar switcher", () => {
     const switcher = await screen.findByTestId("calendar-switcher");
 
     await userEvent.click(within(switcher).getByRole("combobox"));
-    expect(screen.getByRole("option", { name: "Sales · acme" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Sales · acme/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("option", { name: "Side gigs" }));
 
     await waitFor(() =>
@@ -663,5 +663,70 @@ describe("EventCard calendar switcher", () => {
     render(<EventCard />);
     await screen.findByTestId("calendar-switcher");
     expect(vi.mocked(EventService.getCalendar).mock.calls.every((call) => call[2] === undefined)).toBe(true);
+  });
+});
+
+describe("EventCard team calendar tag", () => {
+  const calendar = (over: object) => ({
+    id: "c1",
+    name: "Sales team",
+    kind: "team",
+    workspace: "acme",
+    timezone: "UTC",
+    language: "en",
+    buffer_before_minutes: 0,
+    buffer_after_minutes: 0,
+    is_default: true,
+    is_restricted: false,
+    owner: null,
+    booking_url: null,
+    can_manage: true,
+    can_administer: true,
+    can_manage_access: true,
+    ...over,
+  });
+  const withCalendars = (calendars: object[]) =>
+    vi.mocked(CalendarService.listCalendars).mockResolvedValue(okResponse({ calendars }));
+
+  beforeEach(() => {
+    vi.mocked(EventService.getCalendar).mockReset();
+    vi.mocked(EventService.getCalendar).mockResolvedValue(
+      okResponse({ bookings: [], unavailable: [], working_hours: [] })
+    );
+    vi.mocked(EventService.getUpcomingBookings).mockReset();
+    vi.mocked(EventService.getUpcomingBookings).mockResolvedValue(okResponse({ bookings: [] }));
+  });
+
+  it("marks a team calendar when it is the only one", async () => {
+    withCalendars([calendar({})]);
+    render(<EventCard />);
+    const banner = await screen.findByTestId("team-calendar-banner");
+    expect(banner).toHaveTextContent("Sales team");
+    expect(banner).toHaveTextContent("Team");
+  });
+
+  it("does not mark a personal calendar", async () => {
+    withCalendars([calendar({ id: "p1", name: "Mine", kind: "personal", workspace: null })]);
+    render(<EventCard />);
+    await waitFor(() => expect(EventService.getCalendar).toHaveBeenCalled());
+    expect(screen.queryByTestId("team-calendar-banner")).toBeNull();
+  });
+
+  it("marks the team calendar once it is picked, and not before", async () => {
+    withCalendars([
+      calendar({}),
+      calendar({ id: "p1", name: "Mine", kind: "personal", workspace: null, is_default: false }),
+    ]);
+    render(<EventCard />);
+    await screen.findByTestId("calendar-switcher");
+    expect(screen.queryByTestId("team-calendar-banner")).toBeNull();
+
+    await userEvent.click(within(screen.getByTestId("calendar-switcher")).getByRole("combobox"));
+    const options = screen.getAllByRole("option");
+    expect(within(options[1]).getByText("Team")).toBeInTheDocument();
+    expect(within(options[2]).queryByText("Team")).toBeNull();
+
+    await userEvent.click(options[1]);
+    expect(await screen.findByTestId("team-calendar-banner")).toBeInTheDocument();
   });
 });
