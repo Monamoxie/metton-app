@@ -27,6 +27,13 @@ export interface CalendarBooking {
   status: BookingStatus;
 }
 
+export interface DashboardStats {
+  total: number;
+  upcoming: number;
+  pending: number;
+  months: { month: string; bookings: number }[]; // "YYYY-MM"
+}
+
 export interface CalendarUnavailableDay {
   date: string; // "YYYY-MM-DD"
   start: string; // ISO datetime, UTC

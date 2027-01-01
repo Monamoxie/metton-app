@@ -20,6 +20,7 @@ from event.enums import BookingStatus, CalendarKind, EventTypes
 from event.models import BookingReminder, Review, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
+from event.services.dashboard_service import DashboardService
 from event.signals import (
     booking_accepted,
     booking_cancelled,
@@ -4955,3 +4956,51 @@ class ReviewTests(APITestCase):
         self.assertFalse(
             self.client.get("/api/v1/event/reviews/").json()["data"]["ask_for_reviews"]
         )
+
+
+class DashboardViewTests(APITestCase):
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+
+    def _booking(self, days, user=None, status=BookingStatus.CONFIRMED.value):
+        day = (timezone.now() + timedelta(days=days)).date()
+        return Event.objects.create(
+            user=user or self.host,
+            start_date=day,
+            start_time=time(10, 0),
+            end_date=day,
+            end_time=time(10, 30),
+            timezone="UTC",
+            attendees="guest@example.com",
+            status=status,
+        )
+
+    def test_counts_only_the_hosts_own_live_bookings(self):
+        self._booking(-400)
+        self._booking(5)
+        self._booking(6, status=BookingStatus.PENDING.value)
+        self._booking(7, status=BookingStatus.CANCELLED.value)
+        self._booking(5, user=self.other)
+        self.client.force_authenticate(user=self.host)
+
+        data = self.client.get("/api/v1/event/dashboard/").json()["data"]
+
+        self.assertEqual((data["total"], data["upcoming"], data["pending"]), (2, 2, 1))
+        self.assertEqual(len(data["months"]), 6)
+
+    def test_months_run_oldest_to_newest_across_a_new_year(self):
+        booking = self._booking(0)
+        booking.start_date = booking.end_date = datetime(2029, 12, 31).date()
+        booking.save()
+
+        months = DashboardService.stats(
+            self.host, now=datetime(2030, 2, 15, tzinfo=dt_timezone.utc)
+        )["months"]
+
+        self.assertEqual(months[0]["month"], "2029-09")
+        self.assertEqual(months[-1]["month"], "2030-02")
+        self.assertEqual(months[3], {"month": "2029-12", "bookings": 1})
+
+    def test_requires_login(self):
+        self.assertEqual(self.client.get("/api/v1/event/dashboard/").status_code, 401)

@@ -176,6 +176,21 @@ export const setBookingThankYou = async (
   }
 };
 
+// -- The host's own booking numbers --
+export const getDashboard = async (): Promise<ApiResponse> => {
+  try {
+    const response = await axiosClient.get("/event/dashboard/", {
+      headers: Utils.getAuthApiHeader(),
+    });
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
+
 // -- The host's next bookings, one per booking, soonest first --
 export const getUpcomingBookings = async (
   limit = 10,
