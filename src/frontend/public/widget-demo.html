@@ -6,16 +6,10 @@
   <title>Metton widget demo</title>
   <style>
     body { font-family: Georgia, serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
-    h1 { font-size: 1.4rem; }
-    code { background: #f2f0ea; padding: 2px 5px; border-radius: 4px; }
     .note { color: #666; font-size: .9rem; }
   </style>
 </head>
 <body>
-  <h1>Your website, with a booking form</h1>
-  <p>A made-up page, to see the widget the way a visitor would. Open it as
-    <code>/widget-demo.html?key=wk_...</code> with a key from Developer &gt; Widgets.
-    Add <code>&amp;mode=popup</code> for the button version.</p>
   <div id="here"></div>
   <p class="note" id="status"></p>
   <script>
@@ -23,7 +17,7 @@
     var key = params.get("key");
     var status = document.getElementById("status");
     if (!key) {
-      status.textContent = "Add ?key=wk_... to the address.";
+      status.textContent = "Missing ?key=";
     } else {
       var script = document.createElement("script");
       script.src = "/widget.js";

@@ -58,27 +58,27 @@ export default function WidgetEditor({ widgetKey, calendars, onSaved, onRemoved 
     if (response.code === 200) {
       onSaved(response.data.key);
       setOriginsText(response.data.key.allowed_origins.join("\n"));
-      setNotice("Saved. Websites using this widget show the change straight away.");
+      setNotice("Saved");
     } else {
       setError(firstError(response));
     }
   };
 
   const regenerate = async () => {
-    if (!window.confirm("Make a new key? The current one stops working at once, and you must paste the new snippet on your website.")) return;
+    if (!window.confirm("Make a new key? The current one stops working.")) return;
     setBusy(true);
     const response = await WidgetService.regenerateWidgetKey(widgetKey.id);
     setBusy(false);
     if (response.code === 200) {
       onSaved(response.data.key);
-      setNotice("New key made. Copy the new snippet below.");
+      setNotice("New key made");
     } else {
       setError(firstError(response));
     }
   };
 
   const remove = async () => {
-    if (!window.confirm("Turn this widget off for good? Websites using it will stop showing the booking form.")) return;
+    if (!window.confirm("Turn this widget off?")) return;
     setBusy(true);
     const response = await WidgetService.deleteWidgetKey(widgetKey.id);
     setBusy(false);
@@ -89,9 +89,9 @@ export default function WidgetEditor({ widgetKey, calendars, onSaved, onRemoved 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
-      setNotice("Copied. Paste it into your website where the booking form should appear.");
+      setNotice("Copied");
     } catch {
-      setError("Copying did not work here. Select the text and copy it yourself.");
+      setError("Copy failed");
     }
   };
 
@@ -123,7 +123,6 @@ export default function WidgetEditor({ widgetKey, calendars, onSaved, onRemoved 
           label="Approved websites"
           value={originsText}
           onChange={(e) => setOriginsText(e.target.value)}
-          helperText="One per line, like https://www.example.com. The widget only works on these websites."
           multiline
           minRows={2}
           fullWidth
@@ -152,7 +151,7 @@ export default function WidgetEditor({ widgetKey, calendars, onSaved, onRemoved 
           <TextField
             label="Colour"
             type="color"
-            value={HEX.test(options.color) ? options.color : "#b8872e"}
+            value={HEX.test(options.color) ? options.color : "#0E7C6D"}
             onChange={(e) => change("color", e.target.value)}
             sx={{ minWidth: 120 }}
           />
@@ -196,9 +195,6 @@ export default function WidgetEditor({ widgetKey, calendars, onSaved, onRemoved 
 
       <Stack spacing={1}>
         <Typography variant="subtitle1">Preview</Typography>
-        <Typography variant="body2" color="text.secondary">
-          This is the real widget with the values above, saved or not. The calendar choice shows after you save.
-        </Typography>
         <WidgetPreview widgetKey={widgetKey.key} options={options} />
       </Stack>
 

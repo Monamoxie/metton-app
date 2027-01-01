@@ -231,7 +231,7 @@
 
   // ---- drawing
   MettonBooking.prototype.theme = function () {
-    var color = /^#[0-9a-fA-F]{6}$/.test(this.opt("color") || "") ? this.opt("color") : "#b8872e";
+    var color = /^#[0-9a-fA-F]{6}$/.test(this.opt("color") || "") ? this.opt("color") : "#0E7C6D";
     var radius = Math.min(24, Math.max(0, parseInt(this.opt("radius"), 10) || 0));
     var theme = this.opt("theme");
     var dark = theme === "dark" || (theme !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -292,7 +292,7 @@
     var times = this.days[state.day].map(function (slot, index) {
       return '<button class="time" data-action="time" data-value="' + index + '" aria-pressed="false">' + esc(shortTime(new Date(slot.start), self.tz)) + "</button>";
     }).join("");
-    return title + '<p class="sub">Times shown in ' + esc(this.tz) + "</p>" +
+    return title + '<p class="sub">' + esc(this.tz) + "</p>" +
       (state.error ? '<p class="error" role="alert">' + esc(state.error) + "</p>" : "") +
       '<div class="chips" role="group" aria-label="Choose a day">' + chips + "</div>" +
       '<div class="times" role="group" aria-label="Choose a time">' + times + "</div>";

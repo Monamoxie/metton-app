@@ -174,7 +174,7 @@ describe("<metton-booking>", () => {
   it("ignores a colour that is not a hex code", async () => {
     const el = await mount({ color: "red;} body{display:none" });
     await ready(el);
-    expect(shadow(el).querySelector("style")!.textContent).toContain("--mb-accent:#b8872e");
+    expect(shadow(el).querySelector("style")!.textContent).toContain("--mb-accent:#0E7C6D");
   });
 
   it("popup mode shows a button, opens a dialog, and closes on Escape", async () => {

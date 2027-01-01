@@ -22,7 +22,7 @@ vi.mock("@/services/widget-service", () => ({
 vi.mock("@/services/calendar-service", () => ({ listCalendars: service.listCalendars }));
 
 const options = {
-  mode: "inline", theme: "auto", color: "#b8872e", radius: 8, font: "inherit",
+  mode: "inline", theme: "auto", color: "#0E7C6D", radius: 8, font: "inherit",
   button_text: "Book a time", duration: 30, calendar: "",
 };
 const widgetKey = (over: object = {}) => ({
@@ -148,6 +148,6 @@ describe("WidgetKeysPage", () => {
     const preview = await screen.findByTestId("widget-preview");
     const element = preview.querySelector("metton-booking")!;
     expect(element.getAttribute("widget-key")).toBe("wk_first");
-    expect(element.getAttribute("color")).toBe("#b8872e");
+    expect(element.getAttribute("color")).toBe("#0E7C6D");
   });
 });

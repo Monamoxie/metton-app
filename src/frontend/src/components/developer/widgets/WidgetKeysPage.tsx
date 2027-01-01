@@ -72,10 +72,6 @@ export default function WidgetKeysPage() {
 
   return (
     <Stack spacing={2}>
-      <Typography color="text.secondary">
-        A widget puts your booking form on your own website. Make a key, approve the websites that may use it,
-        choose how it looks, and paste the two lines it gives you.
-      </Typography>
       {error && <Alert severity="error">{error}</Alert>}
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={3} alignItems="flex-start">
@@ -103,7 +99,7 @@ export default function WidgetKeysPage() {
               onRemoved={removed}
             />
           ) : (
-            <Typography color="text.secondary">No widget keys yet. Make one to get started.</Typography>
+            <Typography color="text.secondary">No widget keys yet</Typography>
           )}
         </Box>
       </Stack>
