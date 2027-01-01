@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Box,
+  Chip,
   Drawer,
   List,
   ListItemButton,
@@ -41,6 +42,8 @@ interface MenuItem {
   text: string;
   icon: SvgIconComponent;
   href: string;
+  // Not built yet: marked "Soon" on a developer's machine, left out of the live site
+  soon?: boolean;
 }
 
 interface MenuSection {
@@ -69,24 +72,24 @@ export const menuSections: MenuSection[] = [
     items: [
       { text: "Calendars", icon: CalendarMonthIcon, href: "/calendars" },
       { text: "Availability", icon: AccessTimeIcon, href: "/identity/user/availability" },
-      { text: "Team & Routing", icon: CallSplitIcon, href: "/team-routing" },
+      { text: "Team & Routing", icon: CallSplitIcon, href: "/team-routing", soon: true },
     ],
   },
   {
     label: "Workspace",
     items: [
       { text: "Team", icon: GroupsOutlinedIcon, href: "/workspace" },
-      { text: "Analytics", icon: BarChartIcon, href: "/analytics" },
-      { text: "Invoices", icon: ReceiptLongOutlinedIcon, href: "/invoices" },
+      { text: "Analytics", icon: BarChartIcon, href: "/analytics", soon: true },
+      { text: "Invoices", icon: ReceiptLongOutlinedIcon, href: "/invoices", soon: true },
     ],
   },
   {
     label: "Growth",
     items: [
-      { text: "Storefront", icon: StorefrontOutlinedIcon, href: "/storefront" },
+      { text: "Storefront", icon: StorefrontOutlinedIcon, href: "/storefront", soon: true },
       { text: "Reviews", icon: StarOutlineIcon, href: "/reviews" },
-      { text: "Bots & Messaging", icon: SmartToyOutlinedIcon, href: "/bots-messaging" },
-      { text: "AI Assist", icon: AutoAwesomeOutlinedIcon, href: "/ai-assist" },
+      { text: "Bots & Messaging", icon: SmartToyOutlinedIcon, href: "/bots-messaging", soon: true },
+      { text: "AI Assist", icon: AutoAwesomeOutlinedIcon, href: "/ai-assist", soon: true },
     ],
   },
   {
@@ -95,9 +98,18 @@ export const menuSections: MenuSection[] = [
   },
   {
     label: "Settings",
-    items: [{ text: "Settings", icon: SettingsIcon, href: "/settings" }],
+    items: [{ text: "Settings", icon: SettingsIcon, href: "/settings", soon: true }],
   },
 ];
+
+// Sections with nothing left to show are dropped
+export const visibleSections = (showUnbuilt: boolean): MenuSection[] =>
+  menuSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => showUnbuilt || !item.soon),
+    }))
+    .filter((section) => section.items.length > 0);
 
 const isItemActive = (pathname: string, href: string): boolean =>
   pathname === href || pathname.startsWith(`${href}/`);
@@ -133,7 +145,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           />
         </IconButton>
       </Box>
-      {menuSections.map((section) => (
+      {visibleSections(process.env.NODE_ENV !== "production").map((section) => (
         <Box key={section.label} sx={{ mb: 1 }}>
           {expanded && (
             <Typography
@@ -157,8 +169,9 @@ const Sidebar: React.FC<SidebarProps> = ({
               return (
                 <ListItemButton
                   key={item.text}
-                  component={Link}
-                  href={item.href}
+                  {...(item.soon
+                    ? { disabled: true }
+                    : { component: Link, href: item.href })}
                   selected={active}
                   onClick={handleItemClick}
                   sx={{
@@ -192,6 +205,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                         primary: { fontSize: 14, fontWeight: active ? 500 : 400 },
                       }}
                     />
+                  )}
+                  {expanded && item.soon && (
+                    <Chip label="Soon" size="small" variant="outlined" />
                   )}
                 </ListItemButton>
               );

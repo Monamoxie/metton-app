@@ -4,10 +4,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
-from event.exceptions import BookingConflictError, BookingOutsideHoursError
+from event.exceptions import (
+    BookingConflictError,
+    BookingLengthError,
+    BookingOutsideHoursError,
+)
 from event.serializers.booking_create_serializer import BookingCreateSerializer
 from event.serializers.booking_serializer import BookingSerializer
 from event.services import BookingService
+from event.services.event_type_service import EventTypeService
 from event.views.public_calendar import find_bookable_calendar
 from identity.models.user import User
 
@@ -44,8 +49,26 @@ class CreateBookingView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
+        event_type = None
+        if serializer.validated_data.get("event_type"):
+            event_type = EventTypeService.find_bookable(
+                host, serializer.validated_data["event_type"]
+            )
+            if event_type is None:
+                return Response(
+                    {"_message": MessageBag.DATA_NOT_FOUND.format(data="Event type")},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
         try:
-            booking = BookingService.create_booking(host, serializer.validated_data, calendar=calendar)
+            booking = BookingService.create_booking(
+                host, serializer.validated_data, calendar=calendar, event_type=event_type
+            )
+        except BookingLengthError:
+            return Response(
+                {"_message": "That isn't the length of this meeting."},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         except BookingOutsideHoursError:
             return Response(
                 {

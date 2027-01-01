@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import Sidebar from "./Sidebar";
+import Sidebar, { visibleSections } from "./Sidebar";
 
 let pathname = "/dashboard";
 vi.mock("next/navigation", () => ({
@@ -34,6 +34,22 @@ describe("Sidebar", () => {
 
     const availabilityLink = screen.getByRole("link", { name: /availability/i });
     expect(availabilityLink).toHaveAttribute("href", "/identity/user/availability");
+  });
+
+  it("marks unbuilt items and does not link them", () => {
+    render(<Sidebar mobileOpen={false} handleDrawerToggle={vi.fn()} />);
+
+    expect(screen.queryByRole("link", { name: /analytics/i })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Soon")).toHaveLength(7);
+  });
+
+  it("leaves unbuilt items and empty sections out of the live menu", () => {
+    const live = visibleSections(false);
+    const items = live.flatMap((section) => section.items.map((item) => item.text));
+
+    expect(items).toContain("Event Types");
+    expect(items).not.toContain("Analytics");
+    expect(live.map((section) => section.label)).not.toContain("Settings");
   });
 
   it("marks the item matching the current path as active", () => {

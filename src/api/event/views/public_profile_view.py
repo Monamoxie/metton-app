@@ -4,7 +4,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.message_bag import MessageBag
+from event.serializers.public_event_type_serializer import PublicEventTypeSerializer
 from event.serializers.public_profile_serializer import PublicProfileSerializer
+from event.services.event_type_service import EventTypeService
 from event.views.public_calendar import find_bookable_calendar
 from identity.models.user import User
 
@@ -35,5 +37,9 @@ class PublicProfileView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
             data["calendar"] = {"id": str(calendar.public_id), "name": calendar.name, "timezone": calendar.timezone}
+        else:
+            data["event_types"] = PublicEventTypeSerializer(
+                EventTypeService.list_for(user).filter(is_active=True), many=True
+            ).data
 
         return Response(data, status=status.HTTP_200_OK)

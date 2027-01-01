@@ -10,6 +10,7 @@ const PROTECTED_PATTERNS = [
   "^/search(/.*)?$",
   "^/guests(/.*)?$",
   "^/reviews(/.*)?$",
+  "^/event-types(/.*)?$",
   "^/workspace(/.*)?$",
   "^/onboarding(/.*)?$",
   "^/developer(/.*)?$",

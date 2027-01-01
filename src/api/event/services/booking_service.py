@@ -10,6 +10,7 @@ from event.enums import BookingStatus, EventTypes, RepeatOption
 from event.exceptions import (
     BookingConflictError,
     BookingInPastError,
+    BookingLengthError,
     BookingNotActiveError,
     BookingNotPendingError,
     BookingNotReschedulableError,
@@ -17,7 +18,7 @@ from event.exceptions import (
     NoShowNotAllowedError,
     ScheduleNotFoundError,
 )
-from event.models import Calendar, Event, Schedule
+from event.models import Calendar, Event, EventType, Schedule
 from event.services.availability_service import AvailabilityService
 from event.services.booking_invite_service import BookingInviteService
 from event.services.booking_occurrence_service import BookingOccurrenceService
@@ -57,19 +58,42 @@ class BookingService:
 
     @classmethod
     def create_booking(
-        cls, host: User, validated_data: dict[str, Any], calendar: Calendar = None
+        cls,
+        host: User,
+        validated_data: dict[str, Any],
+        calendar: Calendar = None,
+        event_type: EventType = None,
     ) -> Event:
         """`calendar` is the host's own personal calendar a guest booked through its link.
         It is judged by that calendar's hours and buffers and the booking lands on it; a
         calendar with no hours set can't be booked. Without one, the host's default
         schedule and default calendar apply, as before."""
+        if event_type is not None:
+            validated_data = cls._as_event_type(validated_data, event_type)
         with transaction.atomic():
             cls._lock_host(host)
-            return cls._create_booking(host, validated_data, calendar)
+            return cls._create_booking(host, validated_data, calendar, event_type)
+
+    @staticmethod
+    def _as_event_type(validated_data: dict, event_type: EventType) -> dict:
+        """Check the length matches the type, and name the booking after it so the type
+        shows in emails, invites and the host's calendar."""
+        length = datetime.combine(
+            validated_data["end_date"], validated_data["end_time"]
+        ) - datetime.combine(validated_data["start_date"], validated_data["start_time"])
+        if length.total_seconds() != event_type.duration_minutes * 60:
+            raise BookingLengthError()
+
+        title = ": ".join(filter(None, [event_type.name, validated_data.get("title")]))
+        return {**validated_data, "title": title[:100]}
 
     @classmethod
     def _create_booking(
-        cls, host: User, validated_data: dict[str, Any], calendar: Calendar = None
+        cls,
+        host: User,
+        validated_data: dict[str, Any],
+        calendar: Calendar = None,
+        event_type: EventType = None,
     ) -> Event:
         frequency = cls.resolve_frequency(
             validated_data["repeat_type"], validated_data.get("days", [])
@@ -125,6 +149,7 @@ class BookingService:
             user=host,
             calendar=calendar,
             title=validated_data.get("title", ""),
+            event_type=event_type,
             start_date=validated_data["start_date"],
             start_time=validated_data["start_time"],
             end_date=validated_data["end_date"],

@@ -13,6 +13,7 @@ import PublicIcon from "@mui/icons-material/Public";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import NotesIcon from "@mui/icons-material/Notes";
 import { PublicHostProfile } from "@/types/booking";
+import { PublicEventType } from "@/types/event-type";
 import { listTimezones, timezoneLabel } from "@/utils/timezone";
 
 interface HostPanelProps {
@@ -21,6 +22,10 @@ interface HostPanelProps {
   onDurationChange: (duration: number) => void;
   timezone: string;
   onTimezoneChange: (timezone: string) => void;
+  // When the host offers any, the guest picks one instead of a length
+  eventTypes?: PublicEventType[];
+  eventType?: PublicEventType | null;
+  onEventTypeChange?: (eventType: PublicEventType) => void;
 }
 
 const DURATIONS = [15, 30, 60];
@@ -39,6 +44,9 @@ const HostPanel: React.FC<HostPanelProps> = ({
   onDurationChange,
   timezone,
   onTimezoneChange,
+  eventTypes = [],
+  eventType,
+  onEventTypeChange,
 }) => {
   return (
     <Box
@@ -74,22 +82,59 @@ const HostPanel: React.FC<HostPanelProps> = ({
       </Typography>
 
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", pt: 3 }}>
-        <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1 }}>
-          Meeting length
-        </Typography>
-        <ToggleButtonGroup
-          exclusive
-          fullWidth
-          size="small"
-          value={duration}
-          onChange={(_e, value) => value && onDurationChange(value)}
-        >
-          {DURATIONS.map((value) => (
-            <ToggleButton key={value} value={value}>
-              {value}m
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+        {eventTypes.length > 0 ? (
+          <>
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              orientation="vertical"
+              value={eventType?.id}
+              onChange={(_e, id) => {
+                const picked = eventTypes.find((item) => item.id === id);
+                if (picked) onEventTypeChange?.(picked);
+              }}
+            >
+              {eventTypes.map((item) => (
+                <ToggleButton
+                  key={item.id}
+                  value={item.id}
+                  sx={{ justifyContent: "space-between", textTransform: "none", gap: 1 }}
+                >
+                  <span>{item.name}</span>
+                  <span>{item.duration_minutes}m</span>
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            {eventType?.description && (
+              <Typography
+                variant="body2"
+                sx={{ color: "text.secondary", mt: 1.5, whiteSpace: "pre-wrap" }}
+              >
+                {eventType.description}
+              </Typography>
+            )}
+          </>
+        ) : (
+          <>
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1 }}>
+            Meeting length
+          </Typography>
+          <ToggleButtonGroup
+            exclusive
+            fullWidth
+            size="small"
+            value={duration}
+            onChange={(_e, value) => value && onDurationChange(value)}
+          >
+            {DURATIONS.map((value) => (
+              <ToggleButton key={value} value={value}>
+                {value}m
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          </>
+        )}
       </Box>
 
       {profile?.profile_summary && (

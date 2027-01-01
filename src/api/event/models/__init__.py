@@ -9,6 +9,7 @@ from .schedule_override import ScheduleOverride
 from .schedule_booking_rules import ScheduleBookingRules
 from .waitlist_entry import WaitlistEntry
 from .review import Review
+from .event_type import EventType
 
 __all__ = [
     "Calendar",
@@ -22,4 +23,5 @@ __all__ = [
     "ScheduleBookingRules",
     "WaitlistEntry",
     "Review",
+    "EventType",
 ]

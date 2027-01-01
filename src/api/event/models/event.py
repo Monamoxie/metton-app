@@ -17,6 +17,14 @@ class Event(models.Model):
         "event.Calendar", on_delete=models.RESTRICT, related_name="bookings"
     )
     title = models.CharField("title", blank=True, max_length=100)
+    # The kind of meeting the guest picked, if the host offers them
+    event_type = models.ForeignKey(
+        "event.EventType",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="bookings",
+    )
     start_date = models.DateField("start_date", blank=False)
     start_time = models.TimeField("start_time", blank=False)
     end_date = models.DateField("end_date", blank=True)

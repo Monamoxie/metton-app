@@ -11,6 +11,7 @@ import * as BookingService from "@/services/booking-service";
 import { detectTimezone } from "@/utils/timezone";
 import { AvailableSlot } from "@/types/schedule";
 import { CreateBookingInput, PublicHostProfile } from "@/types/booking";
+import { PublicEventType } from "@/types/event-type";
 import PublicReviews from "@/components/reviews/PublicReviews";
 import HostPanel from "./HostPanel";
 import SchedulingPanel from "./SchedulingPanel";
@@ -24,14 +25,23 @@ interface PublicBookingPageProps {
   calendarId?: string;
   // The day to open on (?date=YYYY-MM-DD), as linked from the waitlist email
   date?: string;
+  // An event type's own link (?type=<id>) offers just that one
+  typeId?: string;
 }
 
-const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calendarId, date }) => {
+const PublicBookingPage: React.FC<PublicBookingPageProps> = ({
+  publicId,
+  calendarId,
+  date,
+  typeId,
+}) => {
   const [fetchingProfile, setFetchingProfile] = useState(true);
   const [profile, setProfile] = useState<PublicHostProfile | null>(null);
   const [profileErrors, setProfileErrors] = useState<{ [key: string]: string[] } | null>(null);
 
   const [duration, setDuration] = useState(30);
+  const [eventTypes, setEventTypes] = useState<PublicEventType[]>([]);
+  const [eventType, setEventType] = useState<PublicEventType | null>(null);
   const [selectedDate, setSelectedDate] = useState<Dayjs>(() => {
     const linked = date ? dayjs(date) : null;
     return linked?.isValid() && !linked.isBefore(dayjs(), "day") ? linked : dayjs();
@@ -49,13 +59,19 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calenda
       const response = await BookingService.getPublicProfile(publicId, calendarId);
       if (response.code === 200) {
         setProfile(response.data?.profile ?? null);
+        const offered: PublicEventType[] = response.data?.event_types ?? [];
+        const linked = offered.find((item) => item.id === typeId);
+        const first = linked ?? offered[0];
+        setEventTypes(linked ? [linked] : offered);
+        setEventType(first ?? null);
+        if (first) setDuration(first.duration_minutes);
       } else {
         setProfileErrors(response.errors || { error: [response.message || "Not found"] });
       }
       setFetchingProfile(false);
     };
     fetchProfile();
-  }, [publicId, calendarId]);
+  }, [publicId, calendarId, typeId]);
 
   const handleSelectDate = (date: Dayjs) => {
     setSelectedDate(date);
@@ -72,7 +88,11 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calenda
     setSubmitting(true);
     setBookingErrors(null);
 
-    const response = await BookingService.createBooking(publicId, input, calendarId);
+    const response = await BookingService.createBooking(
+      publicId,
+      eventType ? { ...input, event_type: eventType.id } : input,
+      calendarId
+    );
 
     setSubmitting(false);
     if (response.code === 201) {
@@ -142,6 +162,12 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calenda
           profile={profile}
           duration={duration}
           onDurationChange={handleDurationChange}
+          eventTypes={eventTypes}
+          eventType={eventType}
+          onEventTypeChange={(picked) => {
+            setEventType(picked);
+            handleDurationChange(picked.duration_minutes);
+          }}
           timezone={timezone}
           onTimezoneChange={(value) => {
             setTimezone(value);

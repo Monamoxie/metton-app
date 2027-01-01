@@ -20,6 +20,7 @@ export interface CreateBookingInput {
   repeat_type: RepeatType;
   days?: string[]; // "0".."6", only for weekly
   end_recur?: string | null; // "YYYY-MM-DD"
+  event_type?: string; // the kind of meeting picked, when the host offers them
 }
 
 export interface Booking {

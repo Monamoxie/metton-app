@@ -1,4 +1,6 @@
 from .review_not_allowed_error import ReviewNotAllowedError
+from .event_type_limit_reached_error import EventTypeLimitReachedError
+from .booking_length_error import BookingLengthError
 from .waitlist_full_error import WaitlistFullError
 from .waitlist_not_needed_error import WaitlistNotNeededError
 from .no_show_not_allowed_error import NoShowNotAllowedError
@@ -25,6 +27,8 @@ from .calendar_block_not_found_error import CalendarBlockNotFoundError
 
 __all__ = [
     "ReviewNotAllowedError",
+    "EventTypeLimitReachedError",
+    "BookingLengthError",
     "WaitlistFullError",
     "WaitlistNotNeededError",
     "NoShowNotAllowedError",

@@ -17,7 +17,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, CalendarKind, EventTypes
-from event.models import BookingReminder, Review, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.models import EventType, BookingReminder, Review, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.services.dashboard_service import DashboardService
@@ -5004,3 +5004,112 @@ class DashboardViewTests(APITestCase):
 
     def test_requires_login(self):
         self.assertEqual(self.client.get("/api/v1/event/dashboard/").status_code, 401)
+
+
+@patch("dashboard.tasks.email_sender.delay")
+class EventTypeTests(APITestCase):
+    def setUp(self):
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        self.other = User.objects.create_user(email="other@example.com", password="password123")
+        open_all_hours(ScheduleService.get_or_create_default_for_user(self.host))
+
+    def _type(self, user=None, **overrides):
+        values = {"name": "Intro", "duration_minutes": 30, **overrides}
+        return EventType.objects.create(user=user or self.host, **values)
+
+    def _book(self, event_type, end_time="10:30:00"):
+        self.client.force_authenticate(user=None)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                f"/api/v1/event/{self.host.public_id}/book/",
+                {
+                    "start_date": "2030-01-08",
+                    "start_time": "10:00:00",
+                    "end_date": "2030-01-08",
+                    "end_time": end_time,
+                    "title": "Ada Guest",
+                    "email": "guest@example.com",
+                    "user_timezone": "UTC",
+                    "event_type": str(event_type.pk),
+                },
+                format="json",
+            )
+
+    def test_host_creates_changes_and_deletes_a_type(self, mock_delay):
+        self.client.force_authenticate(user=self.host)
+
+        created = self.client.post(
+            "/api/v1/event/types/", {"name": "Coaching", "duration_minutes": 60}, format="json"
+        )
+        self.assertEqual(created.status_code, 201)
+        data = created.json()["data"]["event_type"]
+        self.assertTrue(data["booking_url"].endswith(f"?type={data['id']}"))
+
+        url = f"/api/v1/event/types/{data['id']}/"
+        changed = self.client.patch(url, {"is_active": False}, format="json")
+        self.assertFalse(changed.json()["data"]["event_type"]["is_active"])
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertFalse(EventType.objects.exists())
+
+    def test_length_is_limited(self, mock_delay):
+        self.client.force_authenticate(user=self.host)
+
+        response = self.client.post(
+            "/api/v1/event/types/", {"name": "Blink", "duration_minutes": 1}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_only_so_many_types(self, mock_delay):
+        for _ in range(20):
+            self._type()
+        self.client.force_authenticate(user=self.host)
+
+        response = self.client.post(
+            "/api/v1/event/types/", {"name": "More", "duration_minutes": 30}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_someone_elses_type_cannot_be_touched(self, mock_delay):
+        event_type = self._type()
+        self.client.force_authenticate(user=self.other)
+        url = f"/api/v1/event/types/{event_type.pk}/"
+
+        self.assertEqual(self.client.patch(url, {"name": "x"}).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertEqual(
+            self.client.get("/api/v1/event/types/").json()["data"]["event_types"], []
+        )
+
+    def test_booking_page_lists_only_active_types(self, mock_delay):
+        self._type()
+        self._type(name="Old", is_active=False)
+
+        response = self.client.get(f"/api/v1/event/{self.host.public_id}/public-profile/")
+
+        [listed] = response.json()["data"]["event_types"]
+        self.assertEqual(listed["name"], "Intro")
+
+    def test_booking_a_type_records_it_and_names_the_booking(self, mock_delay):
+        event_type = self._type()
+
+        response = self._book(event_type)
+
+        self.assertEqual(response.status_code, 201)
+        booking = Event.objects.get()
+        self.assertEqual(booking.event_type, event_type)
+        self.assertEqual(booking.title, "Intro: Ada Guest")
+        event_type.delete()
+        booking.refresh_from_db()
+        self.assertIsNone(booking.event_type)
+
+    def test_booking_must_be_the_types_length(self, mock_delay):
+        response = self._book(self._type(), end_time="11:00:00")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertFalse(Event.objects.exists())
+
+    def test_switched_off_or_foreign_types_cannot_be_booked(self, mock_delay):
+        self.assertEqual(self._book(self._type(is_active=False)).status_code, 404)
+        self.assertEqual(self._book(self._type(user=self.other)).status_code, 404)

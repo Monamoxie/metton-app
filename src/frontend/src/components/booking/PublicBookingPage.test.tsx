@@ -254,4 +254,37 @@ describe("PublicBookingPage", () => {
       expect(await screen.findByText("Try again later")).toBeInTheDocument();
     });
   });
+
+  it("offers the host's event types and books the linked one", async () => {
+    vi.mocked(BookingService.getPublicProfile).mockResolvedValue({
+      ...profileResponse,
+      data: {
+        ...profileResponse.data,
+        event_types: [
+          { id: "a", name: "Intro", duration_minutes: 15, description: "" },
+          { id: "b", name: "Coaching", duration_minutes: 60, description: "One hour" },
+        ],
+      },
+    } as any);
+    vi.mocked(BookingService.createBooking).mockResolvedValue({ code: 201 } as any);
+
+    render(<PublicBookingPage publicId="abc123" typeId="b" />);
+
+    expect(await screen.findByText("Coaching")).toBeInTheDocument();
+    expect(screen.queryByText("Intro")).not.toBeInTheDocument();
+    expect(screen.getByText("One hour")).toBeInTheDocument();
+    fireEvent.click(await screen.findByText(dayjs(todaySlot.start).format("h:mm A")));
+    fireEvent.change(await screen.findByLabelText("Email address"), {
+      target: { value: "guest@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /confirm booking/i }));
+
+    await waitFor(() =>
+      expect(BookingService.createBooking).toHaveBeenCalledWith(
+        "abc123",
+        expect.objectContaining({ event_type: "b" }),
+        undefined
+      )
+    );
+  });
 });

@@ -21,6 +21,7 @@ class BookingCreateSerializer(serializers.Serializer):
         default=list,
     )
     end_recur = serializers.DateField(required=False, allow_null=True)
+    event_type = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         start_date = attrs["start_date"]
