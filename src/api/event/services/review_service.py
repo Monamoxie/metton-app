@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -20,7 +21,9 @@ class ReviewService:
     # How long after a meeting the request goes out, and how old a meeting may be for one
     DELAY = timedelta(hours=1)
     MAX_AGE = timedelta(hours=24)
-    # A regular isn't asked after every visit
+    # A guest who never answers is asked this many times by a host, ever, and not again
+    # until the gap has passed
+    MAX_REQUESTS_PER_GUEST = 2
     ASK_AGAIN_AFTER = timedelta(days=30)
     PUBLIC_LIMIT = 20
 
@@ -77,18 +80,21 @@ class ReviewService:
         }
 
     @classmethod
-    def _asked_lately(cls, host: User, email: str, now) -> bool:
-        """Whether this guest has reviewed this host, or been asked to recently."""
-        recent = BookingReminder.objects.filter(
+    def _may_ask(cls, host: User, email: str, now) -> bool:
+        """False once this guest has reviewed this host, has had every request they are
+        going to get, or was asked recently."""
+        # The whole address: "ann@x.com" must not count the requests sent to "joann@x.com"
+        whole_address = rf"(^|,)\s*{re.escape(email)}\s*(,|$)"
+        if Review.objects.filter(host=host, booking__attendees__iregex=whole_address).exists():
+            return False
+        asked = BookingReminder.objects.filter(
             kind=BookingReminder.Kind.REVIEW_REQUEST,
             event__user=host,
-            event__attendees__icontains=email,
-            sent_at__gte=now - cls.ASK_AGAIN_AFTER,
+            event__attendees__iregex=whole_address,
         )
-        return (
-            recent.exists()
-            or Review.objects.filter(host=host, booking__attendees__icontains=email).exists()
-        )
+        if asked.filter(sent_at__gte=now - cls.ASK_AGAIN_AFTER).exists():
+            return False
+        return asked.count() < cls.MAX_REQUESTS_PER_GUEST
 
     @classmethod
     def due(cls, now=None) -> list:
@@ -139,7 +145,7 @@ class ReviewService:
             guests = [
                 email
                 for email in BookingInviteService.guest_emails(event)
-                if not cls._asked_lately(event.user, email, now)
+                if cls._may_ask(event.user, email, now)
             ]
             if not guests:
                 continue

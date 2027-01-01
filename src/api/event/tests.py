@@ -41,6 +41,7 @@ from event.services import (
     TeamAvailabilityService,
 )
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from identity.models.user import User
 from workspace.enums import WorkspaceRoleName
 from workspace.models import Workspace, WorkspaceMembership, WorkspaceRole
@@ -4815,6 +4816,22 @@ class ReviewTests(APITestCase):
     def test_a_regular_is_not_asked_after_every_visit(self):
         self.book(hours_ago=5)
         self.book(hours_ago=3)
+
+        self.assertEqual(ReviewService.send_due(), 1)
+
+    def test_a_guest_who_never_answers_is_asked_twice_and_no_more(self):
+        def a_month_passes():
+            BookingReminder.objects.update(sent_at=F("sent_at") - timedelta(days=31))
+
+        for expected in (1, 1, 0, 0):
+            self.book()
+            self.assertEqual(ReviewService.send_due(), expected)
+            a_month_passes()
+
+    def test_a_similar_address_does_not_use_up_the_requests(self):
+        self.book(email="joann@example.com")
+        ReviewService.send_due()
+        self.book(email="ann@example.com")
 
         self.assertEqual(ReviewService.send_due(), 1)
 
