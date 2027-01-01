@@ -49,6 +49,8 @@ class ReviewService:
 
     @classmethod
     def can_review(cls, booking: Event) -> bool:
+        # A no-show mark doesn't count here: the host sets it, so it would let them
+        # silence a guest
         # A host who books themselves can't then rate themselves
         if any(
             cls._is_the_host(booking.user, email)
@@ -57,7 +59,6 @@ class ReviewService:
             return False
         return (
             booking.status == BookingStatus.CONFIRMED.value
-            and not booking.no_show
             and booking.start_at <= timezone.now()
             and not Review.objects.filter(booking=booking).exists()
         )
@@ -115,7 +116,6 @@ class ReviewService:
             Event.objects.filter(
                 status=BookingStatus.CONFIRMED.value,
                 type=EventTypes.PUBLIC.value,
-                no_show=False,
                 user__review_requests_enabled=True,
                 start_at__lte=now,
                 review__isnull=True,

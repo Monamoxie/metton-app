@@ -4801,9 +4801,8 @@ class ReviewTests(APITestCase):
         self.assertEqual(ReviewService.send_due(), 0)
         self.assertEqual(self.send.call_args.args[1], ["guest@example.com"])
 
-    def test_no_request_when_off_too_soon_missed_or_cancelled(self):
+    def test_no_request_when_off_too_soon_or_cancelled(self):
         self.book(hours_ago=1)  # ended half an hour ago: too soon
-        self.book(no_show=True)
         self.book(status=BookingStatus.CANCELLED.value)
         self.book(hours_ago=72)  # long ago
         self.assertEqual(ReviewService.send_due(), 0)
@@ -4858,6 +4857,13 @@ class ReviewTests(APITestCase):
         data = self.client.get(f"/api/v1/event/{self.host.public_id}/reviews/").json()["data"]
 
         self.assertEqual((data["count"], data["reviews"]), (0, []))
+
+    def test_a_no_show_mark_cannot_silence_a_guest(self):
+        booking = self.book(no_show=True)
+
+        self.assertEqual(ReviewService.send_due(), 1)
+        response = self.client.post(self.url(booking), {"rating": 1}, format="json")
+        self.assertEqual(response.status_code, 201)
 
     def test_a_host_cannot_review_themselves(self):
         booking = self.book(email="HOST@example.com")
