@@ -20,7 +20,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
-import NotificationsOutlinedIcon from "@mui/icons-material/NotificationsOutlined";
+import EventAvailableOutlinedIcon from "@mui/icons-material/EventAvailableOutlined";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
@@ -60,7 +60,7 @@ export const menuSections: MenuSection[] = [
       { text: "Search", icon: SearchIcon, href: "/search" },
       { text: "Event Types", icon: CategoryOutlinedIcon, href: "/event-types" },
       { text: "Guests", icon: PeopleOutlineIcon, href: "/guests" },
-      { text: "Notifications", icon: NotificationsOutlinedIcon, href: "/notifications" },
+      { text: "Bookings", icon: EventAvailableOutlinedIcon, href: "/events" },
     ],
   },
   {
