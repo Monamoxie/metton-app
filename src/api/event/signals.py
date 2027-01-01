@@ -10,7 +10,8 @@ booking_created = django.dispatch.Signal()
 # The host accepted a pending booking.
 booking_accepted = django.dispatch.Signal()
 
-# The host declined a pending booking.
+# A pending booking was declined. Extra kwarg time_taken=True when it was declined because
+# the host accepted another request for that time.
 booking_declined = django.dispatch.Signal()
 
 # A booking was called off. Extra kwargs: cancelled_by ("host" or "guest") and

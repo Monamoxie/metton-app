@@ -184,6 +184,35 @@ class AvailabilityService:
         return False
 
     @staticmethod
+    def bookings_clash(
+        booking: Event,
+        other: Event,
+        buffer_before_minutes: int = 0,
+        buffer_after_minutes: int = 0,
+    ) -> bool:
+        """True if any occurrence of `booking`, with its buffers, overlaps any occurrence of
+        `other`."""
+        booking_times, other_times = (
+            BookingOccurrenceService.occurrences_in_utc(
+                item.start_date,
+                item.start_time,
+                item.end_date,
+                item.end_time,
+                item.timezone,
+                item.frequency,
+                item.end_recur,
+            )
+            for item in (booking, other)
+        )
+        before = timedelta(minutes=buffer_before_minutes)
+        after = timedelta(minutes=buffer_after_minutes)
+        return any(
+            mine["start"] - before < theirs["end"] and theirs["start"] < mine["end"] + after
+            for mine in booking_times
+            for theirs in other_times
+        )
+
+    @staticmethod
     def _team_blocks(user: User, start_date: date_cls, end_date: date_cls) -> List[dict]:
         """Time blocked for this person by a team calendar, over the dates asked for (a day
         either side, since dates are local and blocks are UTC instants)."""

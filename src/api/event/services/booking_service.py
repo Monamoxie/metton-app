@@ -215,8 +215,36 @@ class BookingService:
         booking.status = BookingStatus.CONFIRMED.value
         booking.save(update_fields=["status"])
         cls._emit_on_commit(booking_accepted, booking)
+        cls._decline_clashing_requests(booking)
 
         return booking
+
+    @classmethod
+    def _decline_clashing_requests(cls, accepted: Event) -> None:
+        """Decline the host's other requests that can no longer be accepted now that this one
+        holds the time, so those guests aren't left waiting. A request whose own rules allow
+        several bookings in a slot stays pending. Must be called under the host's lock."""
+        pending = Event.objects.filter(
+            user=accepted.user,
+            type=EventTypes.PUBLIC.value,
+            status=BookingStatus.PENDING.value,
+        ).exclude(pk=accepted.pk)
+
+        for request in pending:
+            rules = cls._booking_settings(request)
+            if rules.allow_multiple_per_slot or not AvailabilityService.bookings_clash(
+                request,
+                accepted,
+                rules.buffer_before_minutes,
+                rules.buffer_after_minutes,
+            ):
+                continue
+            request.status = BookingStatus.DECLINED.value
+            request.save(update_fields=["status"])
+            # Someone who asked twice is getting the confirmation; don't also turn them down
+            same_guest = request.attendees.lower() == accepted.attendees.lower()
+            if not same_guest:
+                cls._emit_on_commit(booking_declined, request, time_taken=True)
 
     @classmethod
     def decline_booking(cls, booking: Event) -> Event:

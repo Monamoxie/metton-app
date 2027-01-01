@@ -1891,16 +1891,66 @@ class BookingApprovalTests(APITestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_accepting_fails_if_the_slot_was_taken_meanwhile(self, mock_delay):
-        first = self._pending()
-        self._book(email="second@example.com")
-        second = Event.objects.get(attendees="second@example.com")
-        self._decide(first, "accept")
+        second = self._pending()
+        Event.objects.create(
+            user=self.host,
+            start_date=second.start_date,
+            start_time=second.start_time,
+            end_date=second.end_date,
+            end_time=second.end_time,
+            timezone="UTC",
+            attendees="first@example.com",
+        )
 
         response = self._decide(second, "accept")
 
         self.assertEqual(response.status_code, 422)
         second.refresh_from_db()
         self.assertEqual(second.status, BookingStatus.PENDING.value)
+
+    def test_accepting_declines_other_requests_for_that_time(self, mock_delay):
+        booking = self._pending()
+        self._book(email="rival@example.com", start_time="10:15:00", end_time="10:45:00")
+        self._book(email="later@example.com", start_time="11:00:00", end_time="11:30:00")
+        mock_delay.reset_mock()
+
+        self._decide(booking, "accept")
+
+        statuses = dict(Event.objects.values_list("attendees", "status"))
+        self.assertEqual(statuses["rival@example.com"], BookingStatus.DECLINED.value)
+        self.assertEqual(statuses["later@example.com"], BookingStatus.PENDING.value)
+        [declined] = [
+            call for call in mock_delay.call_args_list if call.args[1] == ["rival@example.com"]
+        ]
+        self.assertEqual(declined.args[0], "Declined: Intro call")
+        self.assertIn("That time has been taken", declined.args[3]["message"])
+
+    def test_a_guest_who_asked_twice_is_not_also_told_no(self, mock_delay):
+        booking = self._pending()
+        self._book()
+        mock_delay.reset_mock()
+
+        self._decide(booking, "accept")
+
+        self.assertEqual(
+            Event.objects.filter(status=BookingStatus.DECLINED.value).count(), 1
+        )
+        subjects = [call.args[0] for call in mock_delay.call_args_list]
+        self.assertNotIn("Declined: Intro call", subjects)
+
+    def test_other_requests_stay_when_a_slot_takes_several_bookings(self, mock_delay):
+        ScheduleService.update_booking_rules(
+            ScheduleService.get_default_for_user(self.host), allow_multiple_per_slot=True
+        )
+        booking = self._pending()
+        self._book(email="second@example.com")
+
+        self._decide(booking, "accept")
+
+        self.assertEqual(
+            Event.objects.get(attendees="second@example.com").status,
+            BookingStatus.PENDING.value,
+        )
 
     def test_declining_emails_the_guest_and_frees_the_calendar(self, mock_delay):
         booking = self._pending()

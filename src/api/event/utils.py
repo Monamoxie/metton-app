@@ -104,7 +104,7 @@ def send_booking_request_emails(event: Event) -> bool:
     return True
 
 
-def send_booking_declined_email(event: Event) -> bool:
+def send_booking_declined_email(event: Event, time_taken: bool = False) -> bool:
     from dashboard.tasks import email_sender
 
     try:
@@ -117,8 +117,12 @@ def send_booking_declined_email(event: Event) -> bool:
             {
                 **context,
                 "heading": "Booking declined",
-                "message": f"{context['host_name']} can't make this time. "
-                "You're welcome to book another slot.",
+                "message": (
+                    "That time has been taken. "
+                    if time_taken
+                    else f"{context['host_name']} can't make this time. "
+                )
+                + "You're welcome to book another slot.",
                 "when": _describe_when(event, event.timezone),
             },
             booking_id=str(event.id),

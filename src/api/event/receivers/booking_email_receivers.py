@@ -32,8 +32,8 @@ def email_accepted_booking(sender, booking, **kwargs):
 
 
 @receiver(booking_declined)
-def email_declined_booking(sender, booking, **kwargs):
-    send_booking_declined_email(booking)
+def email_declined_booking(sender, booking, time_taken=False, **kwargs):
+    send_booking_declined_email(booking, time_taken)
 
 
 @receiver(booking_cancelled)
