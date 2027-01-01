@@ -1,3 +1,5 @@
+from .waitlist_full_error import WaitlistFullError
+from .waitlist_not_needed_error import WaitlistNotNeededError
 from .no_show_not_allowed_error import NoShowNotAllowedError
 from .schedule_not_found_error import ScheduleNotFoundError
 from .invalid_weekly_hours_error import InvalidWeeklyHoursError
@@ -21,6 +23,8 @@ from .calendar_in_use_error import CalendarInUseError
 from .calendar_block_not_found_error import CalendarBlockNotFoundError
 
 __all__ = [
+    "WaitlistFullError",
+    "WaitlistNotNeededError",
     "NoShowNotAllowedError",
     "ScheduleNotFoundError",
     "InvalidWeeklyHoursError",

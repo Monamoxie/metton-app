@@ -72,6 +72,11 @@ class MessageBag:
         "This invitation was sent to a different email address"
     )
 
+    # Waitlist
+    WAITLIST_JOINED = _("You are on the waitlist")
+    WAITLIST_NOT_NEEDED = _("That day is not fully booked")
+    WAITLIST_FULL = _("The waitlist for that day is full")
+
     # Guests
     NO_SHOW_NOT_ALLOWED = _("Only a past, confirmed, one-off booking can be a no-show")
     ATTACHMENT_NOT_ALLOWED = _("Use a PDF, image, text or Office file up to 10 MB")

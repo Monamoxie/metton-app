@@ -7,3 +7,4 @@ class EventConfig(AppConfig):
 
     def ready(self):
         import event.receivers.booking_email_receivers  # noqa: F401
+        import event.receivers.waitlist_receivers  # noqa: F401

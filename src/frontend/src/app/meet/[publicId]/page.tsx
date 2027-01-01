@@ -6,7 +6,9 @@ import PublicBookingPage from "@/components/booking/PublicBookingPage";
 export default function MeetPage() {
   const params = useParams<{ publicId: string }>();
   // /meet/<host>?calendar=<id> is the booking link of one of the host's calendars
-  const calendarId = useSearchParams().get("calendar") ?? undefined;
+  const searchParams = useSearchParams();
+  const calendarId = searchParams.get("calendar") ?? undefined;
+  const date = searchParams.get("date") ?? undefined;
 
-  return <PublicBookingPage publicId={params.publicId} calendarId={calendarId} />;
+  return <PublicBookingPage publicId={params.publicId} calendarId={calendarId} date={date} />;
 }

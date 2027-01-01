@@ -21,15 +21,20 @@ interface PublicBookingPageProps {
   // A booking link can name one of the host's calendars (?calendar=<id>); that calendar's
   // own hours and buffers then apply
   calendarId?: string;
+  // The day to open on (?date=YYYY-MM-DD), as linked from the waitlist email
+  date?: string;
 }
 
-const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calendarId }) => {
+const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calendarId, date }) => {
   const [fetchingProfile, setFetchingProfile] = useState(true);
   const [profile, setProfile] = useState<PublicHostProfile | null>(null);
   const [profileErrors, setProfileErrors] = useState<{ [key: string]: string[] } | null>(null);
 
   const [duration, setDuration] = useState(30);
-  const [selectedDate, setSelectedDate] = useState<Dayjs>(dayjs());
+  const [selectedDate, setSelectedDate] = useState<Dayjs>(() => {
+    const linked = date ? dayjs(date) : null;
+    return linked?.isValid() && !linked.isBefore(dayjs(), "day") ? linked : dayjs();
+  });
   const [selectedSlot, setSelectedSlot] = useState<AvailableSlot | null>(null);
   // Starts as the visitor's own timezone; they can switch it (e.g. to book while travelling)
   const [timezone, setTimezone] = useState(detectTimezone);
@@ -162,6 +167,7 @@ const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ publicId, calenda
               onSelectDate={handleSelectDate}
               selectedSlot={selectedSlot}
               onSelectSlot={setSelectedSlot}
+              waitlist
             />
             {selectedSlot && (
               <Box sx={{ px: { xs: 3, md: 4.5 }, pb: { xs: 3, md: 4.5 } }}>

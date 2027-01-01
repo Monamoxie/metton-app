@@ -23,6 +23,7 @@ from event.views import (
     TeamAvailabilityView,
     UpcomingBookingsView,
     UserAvailableSlotsView,
+    WaitlistView,
 )
 
 urlpatterns = [
@@ -101,6 +102,7 @@ urlpatterns = [
         UserAvailableSlotsView.as_view(),
         name="user-available-slots",
     ),
+    path("<str:public_id>/waitlist/", WaitlistView.as_view(), name="waitlist-join"),
     path(
         "<str:public_id>/public-profile/",
         PublicProfileView.as_view(),

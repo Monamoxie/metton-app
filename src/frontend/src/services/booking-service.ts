@@ -29,17 +29,46 @@ export const getAvailableSlots = async (
   start: string,
   end: string,
   duration: number,
-  calendarId?: string
+  calendarId?: string,
+  // Also return the times that are booked, to tell a full day from a closed one
+  includeTaken?: boolean
 ): Promise<ApiResponse> => {
   try {
     const response = await axiosClient.get(`/event/${publicId}/slots/`, {
-      params: { start, end, duration, ...(calendarId ? { calendar: calendarId } : {}) },
+      params: {
+        start,
+        end,
+        duration,
+        ...(calendarId ? { calendar: calendarId } : {}),
+        ...(includeTaken ? { include_taken: 1 } : {}),
+      },
       headers: Utils.getDefaultApiHeader(),
     });
     return response.data;
   } catch (error: any) {
     if (error.response?.data) {
       return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
+
+// -- Public: ask to hear if a time frees up on a full day --
+export const joinWaitlist = async (
+  publicId: string,
+  payload: { email: string; date: string; user_timezone: string; duration: number },
+  calendarId?: string
+): Promise<ApiResponse> => {
+  try {
+    const body = calendarId ? { ...payload, calendar: calendarId } : payload;
+    const response = await axiosClient.post(`/event/${publicId}/waitlist/`, body, {
+      headers: Utils.getDefaultApiHeader(),
+    });
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      // The throttle answers 429 outside the usual envelope
+      return { code: error.response.status, ...error.response.data };
     }
     return Utils.ApiExceptionHandler(error.message);
   }

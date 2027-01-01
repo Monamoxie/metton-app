@@ -210,4 +210,45 @@ describe("PublicBookingPage", () => {
       expect(await screen.findByText("We couldn't find this booking page")).toBeInTheDocument();
     });
   });
+
+  describe("a fully booked day", () => {
+    beforeEach(() => {
+      vi.mocked(BookingService.getAvailableSlots).mockResolvedValue({
+        ...slotsResponse,
+        data: { slots: [], taken: [todaySlot] },
+      } as any);
+    });
+
+    it("offers the waitlist and joins it", async () => {
+      vi.mocked(BookingService.joinWaitlist).mockResolvedValue({ code: 201 } as any);
+      render(<PublicBookingPage publicId="abc123" />);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText("Fully booked")).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/^email/i), "w@example.com");
+      await user.click(screen.getByRole("button", { name: "Join waitlist" }));
+
+      expect(await screen.findByText("You are on the waitlist")).toBeInTheDocument();
+      expect(BookingService.joinWaitlist).toHaveBeenCalledWith(
+        "abc123",
+        expect.objectContaining({
+          email: "w@example.com",
+          date: dayjs().format("YYYY-MM-DD"),
+          duration: 30,
+        }),
+        undefined
+      );
+    });
+
+    it("says why joining failed", async () => {
+      vi.mocked(BookingService.joinWaitlist).mockResolvedValue({ code: 429 } as any);
+      render(<PublicBookingPage publicId="abc123" />);
+      const user = userEvent.setup();
+
+      await user.type(await screen.findByLabelText(/^email/i), "w@example.com");
+      await user.click(screen.getByRole("button", { name: "Join waitlist" }));
+
+      expect(await screen.findByText("Try again later")).toBeInTheDocument();
+    });
+  });
 });

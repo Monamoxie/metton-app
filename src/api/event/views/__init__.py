@@ -1,3 +1,4 @@
+from .waitlist_view import WaitlistView
 from .booking_no_show_view import BookingNoShowView
 from .booking_view import BookingView
 from .booking_calendar_view import BookingCalendarView

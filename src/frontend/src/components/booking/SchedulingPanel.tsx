@@ -7,6 +7,7 @@ import dayjs, { Dayjs } from "dayjs";
 import * as BookingService from "@/services/booking-service";
 import { AvailableSlot } from "@/types/schedule";
 import { inTimezone } from "@/utils/timezone";
+import WaitlistForm from "./WaitlistForm";
 
 interface SchedulingPanelProps {
   publicId: string;
@@ -17,6 +18,8 @@ interface SchedulingPanelProps {
   onSelectDate: (date: Dayjs) => void;
   selectedSlot: AvailableSlot | null;
   onSelectSlot: (slot: AvailableSlot) => void;
+  /** Offer the waitlist on fully booked days (not when moving a booking) */
+  waitlist?: boolean;
 }
 
 const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
@@ -28,9 +31,11 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
   onSelectDate,
   selectedSlot,
   onSelectSlot,
+  waitlist = false,
 }) => {
   const [month, setMonth] = useState<Dayjs>(selectedDate.startOf("month"));
   const [monthSlots, setMonthSlots] = useState<AvailableSlot[]>([]);
+  const [takenSlots, setTakenSlots] = useState<AvailableSlot[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -45,10 +50,12 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
         month.startOf("month").subtract(1, "day").format("YYYY-MM-DD"),
         month.endOf("month").add(1, "day").format("YYYY-MM-DD"),
         duration,
-        calendarId
+        calendarId,
+        ...(waitlist ? [true] : [])
       );
       if (!cancelled) {
         setMonthSlots(response.code === 200 ? response.data?.slots ?? [] : []);
+        setTakenSlots(response.code === 200 ? response.data?.taken ?? [] : []);
         setLoading(false);
       }
     };
@@ -57,11 +64,19 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [publicId, calendarId, month, duration]);
+  }, [publicId, calendarId, month, duration, waitlist]);
 
   const availableDates = new Set(
     monthSlots.map((slot) => inTimezone(slot.start, timezone).format("YYYY-MM-DD"))
   );
+
+  // A day with booked times and nothing free
+  const fullDates = new Set(
+    takenSlots
+      .map((slot) => inTimezone(slot.start, timezone).format("YYYY-MM-DD"))
+      .filter((day) => !availableDates.has(day))
+  );
+  const selectedDay = selectedDate.format("YYYY-MM-DD");
 
   const daySlots = monthSlots.filter(
     (slot) =>
@@ -82,7 +97,10 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
         onChange={(date) => date && onSelectDate(date)}
         onMonthChange={(date) => setMonth(date.startOf("month"))}
         disablePast
-        shouldDisableDate={(day) => !availableDates.has(day.format("YYYY-MM-DD"))}
+        shouldDisableDate={(day) => {
+          const key = day.format("YYYY-MM-DD");
+          return !availableDates.has(key) && !fullDates.has(key);
+        }}
         sx={{
           width: "100%",
           "& .MuiPickersDay-root.Mui-selected": {
@@ -105,6 +123,15 @@ const SchedulingPanel: React.FC<SchedulingPanelProps> = ({
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
             <CircularProgress size={24} />
           </Box>
+        ) : daySlots.length === 0 && fullDates.has(selectedDay) ? (
+          <WaitlistForm
+            key={`${selectedDay}-${duration}-${timezone}`}
+            publicId={publicId}
+            calendarId={calendarId}
+            date={selectedDay}
+            timezone={timezone}
+            duration={duration}
+          />
         ) : daySlots.length === 0 ? (
           <Typography variant="body2" sx={{ color: "text.secondary", textAlign: "center", py: 4 }}>
             No times available this day

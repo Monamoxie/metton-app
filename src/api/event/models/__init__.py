@@ -7,6 +7,7 @@ from .schedule import Schedule
 from .schedule_weekly_hours import ScheduleWeeklyHours
 from .schedule_override import ScheduleOverride
 from .schedule_booking_rules import ScheduleBookingRules
+from .waitlist_entry import WaitlistEntry
 
 __all__ = [
     "Calendar",
@@ -18,4 +19,5 @@ __all__ = [
     "ScheduleWeeklyHours",
     "ScheduleOverride",
     "ScheduleBookingRules",
+    "WaitlistEntry",
 ]

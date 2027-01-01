@@ -80,7 +80,16 @@ class UserAvailableSlotsView(APIView):
             schedule, start_date, end_date, duration_minutes
         )
 
-        return Response(
-            {"slots": AvailableSlotSerializer(slots, many=True).data},
-            status=status.HTTP_200_OK,
-        )
+        payload = {"slots": AvailableSlotSerializer(slots, many=True).data}
+        # Times that are only unavailable because they are booked: the booking page uses
+        # them to tell a full day (offer the waitlist) from one the host doesn't work
+        if request.query_params.get("include_taken") == "1":
+            free = {slot["start"] for slot in slots}
+            would_be = AvailabilityService.get_available_slots(
+                schedule, start_date, end_date, duration_minutes, ignore_bookings=True
+            )
+            payload["taken"] = AvailableSlotSerializer(
+                [slot for slot in would_be if slot["start"] not in free], many=True
+            ).data
+
+        return Response(payload, status=status.HTTP_200_OK)

@@ -7,6 +7,7 @@ from datetime import timezone as dt_timezone
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.cache import caches
 from django.utils import timezone
 from icalendar import Calendar
 
@@ -16,7 +17,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from event.enums import BookingStatus, CalendarKind, EventTypes
-from event.models import BookingReminder, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
+from event.models import BookingReminder, WaitlistEntry, ScheduleBookingRules, Calendar as CalendarModel, Event, Schedule, ScheduleOverride, ScheduleWeeklyHours
 from core.services import EmailService, EventService
 from event.exceptions import BookingConflictError, BookingOutsideHoursError, InvalidBookingLinkError
 from event.signals import (
@@ -4633,3 +4634,129 @@ class ThankYouSettingsTests(APITestCase):
         self.assertEqual(self.client.patch(url, {}, format="json").status_code, 422)
         self.client.force_authenticate(None)
         self.assertEqual(self.client.patch(url, {"skip": True}, format="json").status_code, 401)
+
+
+class WaitlistTests(APITestCase):
+    def setUp(self):
+        caches["throttle"].clear()
+        self.host = User.objects.create_user(email="host@example.com", password="password123")
+        schedule, _ = Schedule.objects.get_or_create(
+            user=self.host, is_default=True, defaults={"timezone": "UTC"}
+        )
+        schedule.timezone = "UTC"
+        schedule.save()
+        schedule.weekly_hours.all().delete()
+        # One half-hour slot a day, so a single booking fills a day
+        for day in range(7):
+            ScheduleWeeklyHours.objects.create(
+                schedule=schedule, day_of_week=day, start_time=time(10, 0), end_time=time(10, 30)
+            )
+        self.day = date.today() + timedelta(days=5)
+        self.url = f"/api/v1/event/{self.host.public_id}/waitlist/"
+        send = patch("dashboard.tasks.email_sender.delay")
+        self.send = send.start()
+        self.addCleanup(send.stop)
+
+    def book(self, email="first@example.com"):
+        return Event.objects.create(
+            user=self.host,
+            start_date=self.day,
+            start_time=time(10, 0),
+            end_date=self.day,
+            end_time=time(10, 30),
+            timezone="UTC",
+            type=EventTypes.PUBLIC.value,
+            attendees=email,
+        )
+
+    def join(self, email="wait@example.com", day=None):
+        return self.client.post(
+            self.url,
+            {"email": email, "date": str(day or self.day), "user_timezone": "UTC", "duration": 30},
+            format="json",
+        )
+
+    def told(self):
+        return [call.args[1] for call in self.send.call_args_list if "opened up" in call.args[0]]
+
+    def cancel(self, booking):
+        with self.captureOnCommitCallbacks(execute=True):
+            BookingService.cancel_booking(booking, cancelled_by="host")
+
+    def test_only_a_full_day_can_be_joined_and_only_once(self):
+        self.assertEqual(self.join().status_code, 409)
+        self.book()
+
+        self.assertEqual(self.join().status_code, 201)
+        self.assertEqual(self.join("WAIT@example.com").status_code, 201)
+        self.assertEqual(WaitlistEntry.objects.count(), 1)
+
+    def test_a_day_the_host_does_not_work_is_not_full(self):
+        ScheduleWeeklyHours.objects.all().delete()
+        self.assertEqual(self.join().status_code, 409)
+
+    def test_slots_say_which_times_are_taken(self):
+        self.book()
+        url = f"/api/v1/event/{self.host.public_id}/slots/?start={self.day}&end={self.day}"
+
+        data = self.client.get(url + "&include_taken=1").json()["data"]
+        self.assertEqual((len(data["slots"]), len(data["taken"])), (0, 1))
+        self.assertNotIn("taken", self.client.get(url).json()["data"])
+
+    def test_a_cancellation_emails_only_the_first_in_line(self):
+        booking = self.book()
+        self.join("one@example.com")
+        self.join("two@example.com")
+
+        self.cancel(booking)
+
+        self.assertEqual(self.told(), [["one@example.com"]])
+        self.assertIsNone(WaitlistEntry.objects.get(email="two@example.com").notified_at)
+        # The next cancellation of that day goes to the next person
+        self.cancel(self.book())
+        self.assertEqual(self.told()[-1], ["two@example.com"])
+
+    def test_nothing_is_sent_while_the_day_is_still_full(self):
+        booking = self.book()
+        self.join()
+        self.book("also@example.com")
+
+        self.cancel(booking)
+
+        self.assertEqual(self.told(), [])
+
+    def test_calling_off_a_pending_booking_frees_nothing(self):
+        self.book()
+        self.join()
+        pending = self.book("p@example.com")
+        pending.status = BookingStatus.PENDING.value
+        pending.save()
+
+        self.cancel(pending)
+
+        self.assertEqual(self.told(), [])
+
+    def test_a_failed_send_keeps_the_guest_in_line(self):
+        booking = self.book()
+        self.join()
+        self.send.side_effect = ConnectionError("broker down")
+
+        self.cancel(booking)
+
+        self.assertIsNone(WaitlistEntry.objects.get().notified_at)
+
+    def test_booking_the_day_takes_the_guest_off_the_list(self):
+        self.book()
+        self.join("w@example.com")
+        booking = self.book("w@example.com")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            BookingService.notify_new_booking(booking)
+
+        self.assertFalse(WaitlistEntry.objects.exists())
+
+    def test_joining_is_rate_limited(self):
+        self.book()
+        codes = [self.join(f"g{n}@example.com").status_code for n in range(11)]
+        self.assertEqual(codes[-1], 429)
+        self.assertEqual(codes.count(201), 10)

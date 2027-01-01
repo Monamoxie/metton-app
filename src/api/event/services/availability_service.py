@@ -28,7 +28,10 @@ class AvailabilityService:
         start_date: date_cls,
         end_date: date_cls,
         duration_minutes: int,
+        ignore_bookings: bool = False,
     ) -> List[dict]:
+        """`ignore_bookings` gives the times there would be if nobody had booked anything
+        (hours, notice and team blocks still apply), to tell a full day from a closed one."""
         tz = pytz.timezone(schedule.timezone)
         now = datetime.now(tz)
 
@@ -51,8 +54,12 @@ class AvailabilityService:
         # against *its own* recorded timezone (the booker's, not necessarily the host's), so
         # a booking that looks like it's on the day before/after `start_date`/`end_date` in
         # its own timezone can still land inside this range once converted to the host's.
-        existing_bookings = cls._existing_bookings_in_utc(
-            schedule.user, start_date - timedelta(days=1), end_date + timedelta(days=1)
+        existing_bookings = (
+            []
+            if ignore_bookings
+            else cls._existing_bookings_in_utc(
+                schedule.user, start_date - timedelta(days=1), end_date + timedelta(days=1)
+            )
         )
 
         # Bucket by the host's own local calendar date — the correct basis for both the

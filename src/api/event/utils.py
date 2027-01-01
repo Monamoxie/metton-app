@@ -332,6 +332,38 @@ def send_booking_thank_you_email(event: Event, start, end) -> bool:
     return True
 
 
+def send_waitlist_opening_email(entry) -> bool:
+    """Tell a waitlisted guest that a time has freed up, with a link to that day. Returns
+    False when it could not be queued."""
+    from dashboard.tasks import email_sender
+
+    try:
+        host_name = entry.host.name or entry.host.email
+        link = f"{settings.FRONTEND_BASE_URL}/meet/{entry.host.public_id}?date={entry.date}"
+        if entry.calendar:
+            link += f"&calendar={entry.calendar.public_id}"
+        email_sender.delay(
+            f"A time opened up with {host_name}",
+            [entry.email],
+            STATUS_TEMPLATE,
+            {
+                "host_name": host_name,
+                "host_email": entry.host.email,
+                "title": f"Meeting with {host_name}",
+                "heading": "A time opened up",
+                "message": "You asked to hear if a time became free. It may not last.",
+                "when": f"{entry.date:%A, %-d %B %Y} ({entry.timezone})",
+                "cta_url": link,
+                "cta_label": "Book a time",
+            },
+        )
+    except Exception:
+        logger.exception("Failed to queue the waitlist email for %s", entry.pk)
+        return False
+
+    return True
+
+
 def send_guest_unreachable_email(event: Event, addresses: list) -> bool:
     """Tell the host that the mail server refused a guest's address, so they can reach the
     guest another way. This email goes to the host only and carries no booking_id, so if it
