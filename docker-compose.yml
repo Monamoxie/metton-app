@@ -28,6 +28,7 @@ services:
       - ./src/api:/app
       - static_volume:/var/www/static
       - media_volume:/app/core/media
+      - private_media_volume:/app/private_media
     ports:
       - "8000:8000"
     expose:
@@ -97,5 +98,6 @@ services:
 volumes:
   static_volume:
   media_volume:
+  private_media_volume:
   postgres_data:
   rabbitmq_data:

@@ -1,11 +1,16 @@
 import importlib
+import shutil
+import tempfile
 from datetime import date, time, timedelta
 
 from django.apps import apps
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from customer.models import Contact, ContactTag
+from customer.models import Contact, ContactAttachment, ContactTag
+from customer.services import AttachmentService
 from event.enums import BookingStatus, EventTypes
 from event.models import Event
 from event.services import BookingService
@@ -144,3 +149,89 @@ class GuestApiTests(GuestTestCase):
     def test_signed_out_visitors_get_nothing(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/v1/guests/").status_code, 401)
+
+
+class TimelineAndNoteTests(GuestTestCase):
+    def setUp(self):
+        super().setUp()
+        make_booking(self.host, "a@x.com", days=-2, title="Intro")
+        self.guest = self.add(email="a@x.com")
+        self.url = f"/api/v1/guests/{self.guest['id']}/"
+
+    def items(self):
+        return self.client.get(self.url + "timeline/").json()["data"]["items"]
+
+    def test_timeline_mixes_bookings_and_notes_newest_first(self):
+        note = self.client.post(self.url + "notes/", {"body": "Likes mornings"}, format="json")
+        self.assertEqual(note.status_code, 201)
+
+        items = self.items()
+        self.assertEqual([item["type"] for item in items], ["note", "booking"])
+        self.assertEqual(items[0]["body"], "Likes mornings")
+        self.assertEqual(items[1]["title"], "Intro")
+        self.assertNotIn("body", items[1])
+
+        self.client.delete(self.url + f"notes/{items[0]['id']}/")
+        self.assertEqual(len(self.items()), 1)
+
+    def test_an_empty_note_is_refused(self):
+        response = self.client.post(self.url + "notes/", {"body": "  "}, format="json")
+        self.assertEqual(response.status_code, 422)
+
+    def test_another_host_cannot_read_or_write_the_history(self):
+        note_id = self.client.post(self.url + "notes/", {"body": "x"}, format="json").json()["data"]["id"]
+        self.client.force_authenticate(self.other)
+
+        self.assertEqual(self.client.get(self.url + "timeline/").status_code, 404)
+        self.assertEqual(
+            self.client.post(self.url + "notes/", {"body": "y"}, format="json").status_code, 404
+        )
+        self.assertEqual(self.client.delete(self.url + f"notes/{note_id}/").status_code, 404)
+
+
+class AttachmentTests(GuestTestCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        override = override_settings(PRIVATE_MEDIA_ROOT=folder)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.url = f"/api/v1/guests/{self.add(email='a@x.com')['id']}/"
+
+    def upload(self, name="invoice.pdf", content=b"%PDF-1.4 hello"):
+        return self.client.post(
+            self.url + "files/", {"file": SimpleUploadedFile(name, content)}, format="multipart"
+        )
+
+    def test_a_file_downloads_for_its_owner_only(self):
+        file_id = self.upload().json()["data"]["id"]
+        download = self.client.get(self.url + f"files/{file_id}/")
+
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.assertEqual(b"".join(download.streaming_content), b"%PDF-1.4 hello")
+
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(self.url + f"files/{file_id}/").status_code, 404)
+        self.assertEqual(self.client.delete(self.url + f"files/{file_id}/").status_code, 404)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url + f"files/{file_id}/").status_code, 401)
+
+    def test_pages_scripts_and_big_files_are_refused(self):
+        self.assertEqual(self.upload("page.html").status_code, 422)
+        self.assertEqual(self.upload("drawing.svg").status_code, 422)
+        big = b"0" * (AttachmentService.MAX_BYTES + 1)
+        self.assertEqual(self.upload("big.pdf", big).status_code, 422)
+        self.assertFalse(ContactAttachment.objects.exists())
+
+    def test_deleting_the_guest_removes_their_files_from_disk(self):
+        self.upload()
+        attachment = ContactAttachment.objects.get()
+        storage, name = attachment.file.storage, attachment.file.name
+        self.assertTrue(storage.exists(name))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.delete(self.url)
+
+        self.assertFalse(storage.exists(name))

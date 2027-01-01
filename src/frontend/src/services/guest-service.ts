@@ -35,3 +35,43 @@ export const updateGuest = (guestId: string, input: GuestInput) =>
 
 export const deleteGuest = (guestId: string) =>
   request(() => axiosClient.delete(`/guests/${guestId}/`, headers()));
+
+export const getTimeline = (guestId: string) =>
+  request(() => axiosClient.get(`/guests/${guestId}/timeline/`, headers()));
+
+export const addNote = (guestId: string, body: string) =>
+  request(() => axiosClient.post(`/guests/${guestId}/notes/`, { body }, headers()));
+
+export const deleteNote = (guestId: string, noteId: string) =>
+  request(() => axiosClient.delete(`/guests/${guestId}/notes/${noteId}/`, headers()));
+
+export const addFile = (guestId: string, file: File) =>
+  request(() => {
+    const form = new FormData();
+    form.append("file", file);
+    return axiosClient.post(`/guests/${guestId}/files/`, form, {
+      headers: { ...Utils.getAuthApiHeader(), "Content-Type": "multipart/form-data" },
+    });
+  });
+
+export const deleteFile = (guestId: string, fileId: string) =>
+  request(() => axiosClient.delete(`/guests/${guestId}/files/${fileId}/`, headers()));
+
+/** Fetched with the token and handed to the browser to save: the file has no public link. */
+export const downloadFile = async (guestId: string, fileId: string, name: string): Promise<boolean> => {
+  try {
+    const response = await axiosClient.get(`/guests/${guestId}/files/${fileId}/`, {
+      ...headers(),
+      responseType: "blob",
+    });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+    return true;
+  } catch {
+    return false;
+  }
+};

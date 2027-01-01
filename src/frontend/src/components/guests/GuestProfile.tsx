@@ -8,6 +8,7 @@ import dayjs from "dayjs";
 import * as GuestService from "@/services/guest-service";
 import { Guest, GuestPage } from "@/types/guest";
 import GuestFormDialog from "./GuestFormDialog";
+import GuestTimeline from "./GuestTimeline";
 
 function Figure({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -111,6 +112,8 @@ export default function GuestProfile({ guestId }: { guestId: string }) {
               value={guest.last_booking_at ? dayjs(guest.last_booking_at).format("D MMM YYYY") : "—"}
             />
           </Stack>
+
+          <GuestTimeline guestId={guestId} />
 
           {editing && (
             <GuestFormDialog

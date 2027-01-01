@@ -27,3 +27,17 @@ export interface GuestInput {
 }
 
 export type GuestSort = "recent" | "name" | "bookings";
+
+export type TimelineItem =
+  | {
+      type: "booking";
+      id: string;
+      at: string;
+      title: string;
+      status: string;
+      calendar: string;
+      note: string;
+      is_recurring: boolean;
+    }
+  | { type: "note"; id: string; at: string; body: string }
+  | { type: "file"; id: string; at: string; name: string; size: number };

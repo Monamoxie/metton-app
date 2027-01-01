@@ -16,6 +16,9 @@ server {
     listen 80 default_server;
     server_name ${SERVER_NAME};
 
+    # Guest file uploads are up to 10 MB; nginx stops at 1 MB unless told otherwise
+    client_max_body_size 11m;
+
     location /elb/healthcheck {
         access_log off;
         return 200;

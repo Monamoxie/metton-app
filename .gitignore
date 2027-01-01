@@ -5,6 +5,7 @@ src/api/.venv
 *.pyc
 __pycache__
 src/api/core/media/*
+src/api/private_media/
 .DS_Store
 .terraform/aws/.terraform
 .terraform/aws/*.tfstate

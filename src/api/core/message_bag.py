@@ -72,6 +72,10 @@ class MessageBag:
         "This invitation was sent to a different email address"
     )
 
+    # Guests
+    ATTACHMENT_NOT_ALLOWED = _("Use a PDF, image, text or Office file up to 10 MB")
+    ATTACHMENT_LIMIT_REACHED = _("You can keep at most {limit} files per guest")
+
     # Widget
     WIDGET_KEY_NOT_FOUND = _("This widget key does not exist or has been turned off")
     WIDGET_ORIGIN_NOT_ALLOWED = _("This website is not approved to use this widget key")
