@@ -107,6 +107,21 @@ describe("<metton-booking>", () => {
     expect(booked).toHaveBeenCalledTimes(1);
   });
 
+  it("asks for the times again after a booking, so the booked time is not offered twice", async () => {
+    const el = await mount();
+    await ready(el);
+    await fillAndSubmit(el);
+    await vi.waitFor(() => expect(shadow(el).textContent).toContain("You're booked"));
+    const slotCalls = () => calls.filter((c) => c.url.includes("/slots/")).length;
+    const before = slotCalls();
+
+    replies["/slots/"] = { status: 200, body: envelope({ slots: [slot(3, 9)] }) };
+    click(el, "[data-action=again]");
+    await vi.waitFor(() => expect(slotCalls()).toBe(before + 1));
+    await ready(el);
+    expect(shadow(el).querySelectorAll(".chip").length).toBe(1);
+  });
+
   it("shows a field error under the email", async () => {
     replies["/book/"] = { status: 422, body: { message: "bad", data: null, errors: { email: ["Enter a valid email address."] }, code: 422 } };
     const el = await mount();

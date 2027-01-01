@@ -218,6 +218,7 @@
     if (field) this.state.form[field] = event.target.value; // no re-render: keep focus while typing
   };
   MettonBooking.prototype.onClick = function (event) {
+    var self = this;
     var target = event.target.closest("[data-action]");
     if (!target) { if (event.target.classList && event.target.classList.contains("overlay")) this.setPopup(false); return; }
     var action = target.getAttribute("data-action"), value = target.getAttribute("data-value");
@@ -226,7 +227,11 @@
     else if (action === "day") this.set({ day: value, slot: null, error: "" });
     else if (action === "time") this.set({ slot: this.days[this.state.day][Number(value)], error: "", fieldErrors: {} });
     else if (action === "back") this.set({ slot: null, error: "", fieldErrors: {} });
-    else if (action === "again") this.set({ status: "ready", slot: null, form: { name: "", email: "", note: "" } });
+    else if (action === "again") {
+      // the time just booked must not be offered again, so ask Metton for the list anew
+      this.set({ status: "loading", form: { name: "", email: "", note: "" }, slot: null });
+      this.loadSlots().catch(function (error) { self.fail(error.message); });
+    }
   };
 
   // ---- drawing
