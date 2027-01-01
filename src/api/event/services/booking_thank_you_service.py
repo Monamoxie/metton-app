@@ -22,7 +22,7 @@ class BookingThankYouService:
     @staticmethod
     def allowed_for(event: Event) -> bool:
         """Whether this booking should be thanked, whatever the time."""
-        if not event.user.thank_you_enabled or event.skip_thank_you:
+        if not event.user.thank_you_enabled or event.skip_thank_you or event.no_show:
             return False
         try:
             schedule = ScheduleService.get_for_booking(event)

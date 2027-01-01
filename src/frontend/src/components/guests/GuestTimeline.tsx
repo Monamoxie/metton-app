@@ -57,6 +57,7 @@ function Entry({
                 <Chip size="small" color={STATUS_COLOR[item.status]} label={STATUS_LABEL[item.status] ?? item.status} />
                 <Chip size="small" variant="outlined" label={item.calendar} />
                 {item.is_recurring && <Chip size="small" variant="outlined" label="Repeats" />}
+                {item.no_show && <Chip size="small" color="warning" label="No-show" />}
               </Stack>
               {item.note && (
                 <Typography variant="body2" color="text.secondary">

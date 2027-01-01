@@ -72,3 +72,43 @@ describe("BookingDetailsDialog", () => {
     expect(screen.queryByRole("switch", { name: /thank-you after this meeting/ })).not.toBeInTheDocument();
   });
 });
+
+describe("BookingDetailsDialog no-show", () => {
+  const onNoShowChange = vi.fn();
+  const past = { start: "2020-07-01T09:00:00Z", end: "2020-07-01T09:30:00Z" };
+  const open = (overrides: Partial<CalendarBooking>) =>
+    render(
+      <BookingDetailsDialog
+        booking={{ ...booking, ...overrides }}
+        isMobile={false}
+        busy={false}
+        error={null}
+        onClose={vi.fn()}
+        onAccept={vi.fn()}
+        onDecline={vi.fn()}
+        onCancel={vi.fn()}
+        onNoShowChange={onNoShowChange}
+      />
+    );
+
+  it("marks an ended booking as a no-show, in place of cancelling it", async () => {
+    open(past);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Mark no-show" }));
+
+    expect(onNoShowChange).toHaveBeenCalledWith(expect.objectContaining({ booking_id: "b1" }), true);
+    expect(screen.queryByRole("button", { name: "Cancel booking" })).not.toBeInTheDocument();
+  });
+
+  it("can take it back", async () => {
+    open({ ...past, no_show: true });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Undo no-show" }));
+
+    expect(onNoShowChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  });
+
+  it("offers nothing of the kind before the meeting or on a repeating booking", () => {
+    open({});
+    expect(screen.queryByRole("button", { name: /no-show/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel booking" })).toBeInTheDocument();
+  });
+});

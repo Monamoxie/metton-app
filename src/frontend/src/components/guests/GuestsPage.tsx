@@ -62,6 +62,11 @@ function GuestRow({ guest }: { guest: Guest }) {
           <Typography variant="body2">
             {guest.booking_count} {guest.booking_count === 1 ? "booking" : "bookings"}
           </Typography>
+          {guest.no_show_count > 0 && (
+            <Typography variant="body2" sx={{ color: "warning.main" }}>
+              {guest.no_show_count} {guest.no_show_count === 1 ? "no-show" : "no-shows"}
+            </Typography>
+          )}
           {guest.last_booking_at && (
             <Typography variant="body2" color="text.secondary">
               Last {dayjs(guest.last_booking_at).format("D MMM YYYY")}
@@ -80,6 +85,7 @@ export default function GuestsPage() {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
+  const [noShowRate, setNoShowRate] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -106,6 +112,7 @@ export default function GuestsPage() {
       setGuests((current) => (offset === 0 ? page.guests : [...current, ...page.guests]));
       setTotal(page.total);
       setTags(page.tags);
+      setNoShowRate(page.no_show_rate);
     } else {
       setError(response.message || "Not loaded");
     }
@@ -121,9 +128,12 @@ export default function GuestsPage() {
   return (
     <Container sx={{ py: 4 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 3 }}>
-        <Typography variant="h5" component="h1" fontWeight={700}>
-          Guests
-        </Typography>
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Typography variant="h5" component="h1" fontWeight={700}>
+            Guests
+          </Typography>
+          {noShowRate !== null && <Chip size="small" variant="outlined" label={`No-show rate ${noShowRate}%`} />}
+        </Stack>
         <Button variant="contained" onClick={() => setAdding(true)}>
           Add guest
         </Button>

@@ -20,6 +20,7 @@ class TimelineService:
                 "calendar": booking.calendar.name,
                 "note": booking.note,
                 "is_recurring": bool(booking.frequency),
+                "no_show": booking.no_show,
             }
             for booking in bookings[: cls.MAX_ITEMS]
         ]

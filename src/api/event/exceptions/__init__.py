@@ -1,3 +1,4 @@
+from .no_show_not_allowed_error import NoShowNotAllowedError
 from .schedule_not_found_error import ScheduleNotFoundError
 from .invalid_weekly_hours_error import InvalidWeeklyHoursError
 from .override_already_exists_error import OverrideAlreadyExistsError
@@ -20,6 +21,7 @@ from .calendar_in_use_error import CalendarInUseError
 from .calendar_block_not_found_error import CalendarBlockNotFoundError
 
 __all__ = [
+    "NoShowNotAllowedError",
     "ScheduleNotFoundError",
     "InvalidWeeklyHoursError",
     "OverrideAlreadyExistsError",

@@ -17,6 +17,8 @@ const guest = (overrides: Partial<Guest>): Guest => ({
   booking_count: 2,
   cancelled_count: 0,
   upcoming_count: 0,
+  no_show_count: 0,
+  no_show_rate: null,
   last_booking_at: "2030-07-01T09:00:00Z",
   created_at: "2030-01-01T09:00:00Z",
   ...overrides,

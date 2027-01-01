@@ -136,6 +136,26 @@ export const declineBooking = (bookingId: string) =>
 export const cancelBooking = (bookingId: string) =>
   decideBooking(bookingId, "cancel");
 
+// -- Record (or take back) that a guest did not turn up --
+export const setBookingNoShow = async (
+  bookingId: string,
+  noShow: boolean
+): Promise<ApiResponse> => {
+  try {
+    const response = await axiosClient.patch(
+      `/event/bookings/${bookingId}/no-show/`,
+      { no_show: noShow },
+      { headers: Utils.getAuthApiHeader() }
+    );
+    return response.data;
+  } catch (error: any) {
+    if (error.response?.data) {
+      return error.response.data;
+    }
+    return Utils.ApiExceptionHandler(error.message);
+  }
+};
+
 // -- Turn the after-meeting thank-you email off (skip) or back on for one booking --
 export const setBookingThankYou = async (
   bookingId: string,

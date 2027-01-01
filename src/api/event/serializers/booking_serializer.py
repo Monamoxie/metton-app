@@ -12,3 +12,4 @@ class BookingSerializer(serializers.Serializer):
     end_recur = serializers.DateField(allow_null=True)
     status = serializers.CharField()
     skip_thank_you = serializers.BooleanField()
+    no_show = serializers.BooleanField()

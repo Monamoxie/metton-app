@@ -13,7 +13,7 @@ from customer.models import Contact, ContactAttachment, ContactTag
 from customer.services import AttachmentService
 from event.enums import BookingStatus, EventTypes
 from event.models import Event
-from event.services import BookingService
+from event.services import BookingService, BookingThankYouService
 from identity.models.user import User
 
 
@@ -235,3 +235,52 @@ class AttachmentTests(GuestTestCase):
             self.client.delete(self.url)
 
         self.assertFalse(storage.exists(name))
+
+
+class NoShowTests(GuestTestCase):
+    def mark(self, booking, no_show=True):
+        return self.client.patch(
+            f"/api/v1/event/bookings/{booking.id}/no-show/", {"no_show": no_show}, format="json"
+        )
+
+    def test_a_past_booking_can_be_marked_and_unmarked(self):
+        missed = make_booking(self.host, days=-3)
+        make_booking(self.host, days=-2)
+        make_booking(self.host, days=-1)
+        make_booking(self.host, days=5)
+
+        self.assertEqual(self.mark(missed).status_code, 200)
+        guest = self.add(email="guest@example.com")
+        self.assertEqual((guest["no_show_count"], guest["no_show_rate"]), (1, 33))
+        self.assertEqual(self.client.get("/api/v1/guests/").json()["data"]["no_show_rate"], 33)
+
+        self.assertEqual(self.mark(missed, False).status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/guests/").json()["data"]["no_show_rate"], 0)
+
+    def test_future_cancelled_and_repeating_bookings_cannot_be_marked(self):
+        for booking in (
+            make_booking(self.host, days=3),
+            make_booking(self.host, days=-3, status=BookingStatus.CANCELLED.value),
+            make_booking(self.host, days=-4, frequency="1"),
+        ):
+            self.assertEqual(self.mark(booking).status_code, 409)
+
+    def test_another_host_cannot_mark_it(self):
+        booking = make_booking(self.host, days=-3)
+        self.client.force_authenticate(self.other)
+
+        self.assertEqual(self.mark(booking).status_code, 404)
+
+    def test_the_rate_is_empty_until_something_has_happened(self):
+        guest = self.add(email="a@x.com")
+        self.assertIsNone(guest["no_show_rate"])
+
+    def test_no_thank_you_goes_to_someone_who_did_not_come(self):
+        self.host.thank_you_enabled = True
+        self.host.save()
+        booking = make_booking(self.host, days=-1)
+        self.assertTrue(BookingThankYouService.allowed_for(booking))
+
+        self.mark(booking)
+        booking.refresh_from_db()
+        self.assertFalse(BookingThankYouService.allowed_for(booking))

@@ -12,6 +12,7 @@ class TimelineItemSerializer(serializers.Serializer):
     calendar = serializers.CharField(required=False)
     note = serializers.CharField(required=False)
     is_recurring = serializers.BooleanField(required=False)
+    no_show = serializers.BooleanField(required=False)
     body = serializers.CharField(required=False)
     name = serializers.CharField(required=False)
     size = serializers.IntegerField(required=False)

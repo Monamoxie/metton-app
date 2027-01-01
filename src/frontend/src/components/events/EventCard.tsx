@@ -238,6 +238,24 @@ export default function EventCard() {
     }
   };
 
+  const changeNoShow = async (booking: CalendarBooking, noShow: boolean) => {
+    setBusyBookingId(booking.booking_id);
+    setDecisionError(null);
+    try {
+      const response = await EventService.setBookingNoShow(booking.booking_id, noShow);
+      if (response.code !== 200) {
+        setDecisionError(response.message || "Not saved");
+        return;
+      }
+      const change = (b: CalendarBooking) =>
+        b.booking_id === booking.booking_id ? { ...b, no_show: noShow } : b;
+      setBookings((all) => all.map(change));
+      setSelectedBooking((current) => (current ? change(current) : current));
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
+
   const decide = async (
     booking: CalendarBooking,
     action: "accept" | "decline"
@@ -437,6 +455,7 @@ export default function EventCard() {
         onDecline={(booking) => decide(booking, "decline")}
         onCancel={cancelBooking}
         onThankYouChange={changeThankYou}
+        onNoShowChange={changeNoShow}
       />
 
       {/* todo::: rename to CalendarMenu ???  */}

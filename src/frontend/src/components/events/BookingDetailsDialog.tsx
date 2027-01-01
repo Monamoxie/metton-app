@@ -29,6 +29,7 @@ interface BookingDetailsDialogProps {
   onDecline: (booking: CalendarBooking) => void;
   onCancel: (booking: CalendarBooking) => void;
   onThankYouChange?: (booking: CalendarBooking, skip: boolean) => void;
+  onNoShowChange?: (booking: CalendarBooking, noShow: boolean) => void;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -58,11 +59,13 @@ function Details({
   onDecline,
   onCancel,
   onThankYouChange,
+  onNoShowChange,
 }: Omit<BookingDetailsDialogProps, "booking" | "isMobile"> & { booking: CalendarBooking }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const repeat = describeRepeat(booking);
   const unreachable = booking.undeliverable_emails ?? [];
   const hostLocal = dayjs(booking.start).format("Z");
+  const ended = dayjs(booking.end).isBefore(dayjs());
 
   return (
     <Box sx={{ p: 3 }}>
@@ -78,6 +81,9 @@ function Details({
             variant={booking.status === "confirmed" ? "filled" : "outlined"}
             sx={{ mt: 0.5, ...(booking.status === "pending" && { borderStyle: "dashed" }) }}
           />
+          {booking.no_show && (
+            <Chip label="No-show" size="small" color="warning" sx={{ mt: 0.5, ml: 0.5 }} />
+          )}
         </Box>
         <IconButton aria-label="Close" onClick={onClose} size="small">
           <CloseIcon fontSize="small" />
@@ -146,7 +152,7 @@ function Details({
         </Alert>
       )}
 
-      {/* Actions live here so later ones (no-show, intake answers) have a place to go */}
+      {/* Actions live here so later ones (intake answers) have a place to go */}
       <Box sx={{ mt: 3 }}>
         {booking.status === "pending" && (
           <Stack direction="row" spacing={1}>
@@ -159,7 +165,14 @@ function Details({
           </Stack>
         )}
 
+        {booking.status === "confirmed" && ended && !booking.is_recurring && onNoShowChange && (
+          <Button variant="outlined" color="inherit" disabled={busy} onClick={() => onNoShowChange(booking, !booking.no_show)}>
+            {booking.no_show ? "Undo no-show" : "Mark no-show"}
+          </Button>
+        )}
+
         {booking.status === "confirmed" &&
+          (booking.is_recurring || !ended) &&
           (confirmingCancel ? (
             <Box>
               <Typography variant="body2" sx={{ mb: 1 }}>

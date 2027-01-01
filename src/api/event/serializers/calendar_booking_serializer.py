@@ -21,3 +21,4 @@ class CalendarBookingSerializer(serializers.Serializer):
     repeat_until = serializers.DateField(allow_null=True)
     status = serializers.ChoiceField(choices=BookingStatus.options())
     skip_thank_you = serializers.BooleanField()
+    no_show = serializers.BooleanField()

@@ -19,6 +19,8 @@ const guest = {
   booking_count: 4,
   cancelled_count: 1,
   upcoming_count: 0,
+  no_show_count: 0,
+  no_show_rate: null,
   last_booking_at: null,
   created_at: "2030-01-01T09:00:00Z",
 };

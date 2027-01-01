@@ -108,6 +108,14 @@ export default function GuestProfile({ guestId }: { guestId: string }) {
             <Figure label="Upcoming" value={guest.upcoming_count} />
             <Figure label="Cancelled" value={guest.cancelled_count} />
             <Figure
+              label="No-shows"
+              value={
+                guest.no_show_rate === null
+                  ? guest.no_show_count
+                  : `${guest.no_show_count} (${guest.no_show_rate}%)`
+              }
+            />
+            <Figure
               label="Last booking"
               value={guest.last_booking_at ? dayjs(guest.last_booking_at).format("D MMM YYYY") : "—"}
             />

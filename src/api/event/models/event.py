@@ -41,6 +41,9 @@ class Event(models.Model):
     undeliverable_emails = models.TextField(blank=True, default="")
     # true = the host turned the thank-you email off for this booking (all of a repeating one)
     skip_thank_you = models.BooleanField(default=False)
+    # The guest did not turn up. A flag rather than a status: the booking did happen as far
+    # as the calendar is concerned, and stays confirmed
+    no_show = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     end_recur = models.DateField("end_recur", blank=True, null=True)
 

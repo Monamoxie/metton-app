@@ -14,6 +14,7 @@ from event.exceptions import (
     BookingNotPendingError,
     BookingNotReschedulableError,
     BookingOutsideHoursError,
+    NoShowNotAllowedError,
     ScheduleNotFoundError,
 )
 from event.models import Calendar, Event, Schedule
@@ -250,6 +251,24 @@ class BookingService:
                 cancelled_by=cancelled_by,
                 previous_status=previous_status,
             )
+
+        return booking
+
+    @classmethod
+    def set_no_show(cls, booking: Event, no_show: bool) -> Event:
+        """Record that the guest did not turn up, or take that back. A repeating booking
+        has one record for all its dates, so it can't say which one was missed."""
+        with transaction.atomic():
+            cls._lock_host(booking.user)
+            booking.refresh_from_db()
+            if (
+                booking.status != BookingStatus.CONFIRMED.value
+                or booking.frequency
+                or booking.end_at > timezone.now()
+            ):
+                raise NoShowNotAllowedError()
+            booking.no_show = no_show
+            booking.save(update_fields=["no_show"])
 
         return booking
 

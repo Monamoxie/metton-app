@@ -3,6 +3,7 @@ from django.urls import path
 from event.views import (
     BookingCancelView,
     BookingDecisionView,
+    BookingNoShowView,
     BookingSearchView,
     BookingThankYouView,
     BookingView,
@@ -68,6 +69,11 @@ urlpatterns = [
         "bookings/<uuid:booking_id>/thank-you/",
         BookingThankYouView.as_view(),
         name="booking-thank-you",
+    ),
+    path(
+        "bookings/<uuid:booking_id>/no-show/",
+        BookingNoShowView.as_view(),
+        name="booking-no-show",
     ),
     path("manage/<str:token>/", ManagedBookingView.as_view(), name="managed-booking"),
     path(

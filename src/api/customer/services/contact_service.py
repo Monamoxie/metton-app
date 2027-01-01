@@ -52,6 +52,15 @@ class ContactService:
             upcoming_count=Count(
                 "bookings", filter=confirmed & Q(bookings__start_at__gt=now), distinct=True
             ),
+            no_show_count=Count(
+                "bookings", filter=confirmed & Q(bookings__no_show=True), distinct=True
+            ),
+            # What a no-show rate is out of: one-off bookings that have taken place
+            attended_or_missed_count=Count(
+                "bookings",
+                filter=confirmed & Q(bookings__frequency="", bookings__end_at__lte=now),
+                distinct=True,
+            ),
             last_booking_at=Max(
                 "bookings__start_at", filter=confirmed & Q(bookings__start_at__lte=now)
             ),
@@ -83,6 +92,22 @@ class ContactService:
             .order_by(*cls.SORTS[sort])[offset : offset + limit]
         )
         return list(page), total
+
+    @staticmethod
+    def no_show_rate(owner: User) -> Optional[int]:
+        """Across all the host's guests, the percentage of past one-off bookings nobody
+        turned up to. None until there is a past booking to judge."""
+        past = Event.objects.filter(
+            user=owner,
+            type=EventTypes.PUBLIC.value,
+            status=CONFIRMED,
+            frequency="",
+            end_at__lte=timezone.now(),
+        )
+        figures = past.aggregate(total=Count("id"), missed=Count("id", filter=Q(no_show=True)))
+        if not figures["total"]:
+            return None
+        return round(100 * figures["missed"] / figures["total"])
 
     @classmethod
     def get_for(cls, owner: User, contact_id) -> Optional[Contact]:

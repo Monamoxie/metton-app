@@ -43,6 +43,7 @@ class ContactListView(APIView):
                 "total": total,
                 "guests": ContactSerializer(contacts, many=True).data,
                 "tags": ContactService.tag_names(request.user),
+                "no_show_rate": ContactService.no_show_rate(request.user),
             }
         )
 
